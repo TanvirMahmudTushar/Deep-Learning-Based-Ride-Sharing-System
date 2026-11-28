@@ -407,7 +407,7 @@ export function RidersTab() {
         <div className="flex flex-col gap-3 border-b bg-muted/20 p-4 sm:px-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <Tabs value={activeView} onValueChange={(value) => selectView(value as QueueView)} className="w-full sm:w-auto">
-              <TabsList className="h-auto w-full flex-wrap justify-start gap-1 bg-muted/70 p-1 sm:w-auto">
+              <TabsList className="w-full flex-wrap justify-start gap-1 bg-muted/70 p-1 group-data-[orientation=horizontal]/tabs:h-auto sm:w-auto">
                 <TabsTrigger value="all" className="h-7 flex-none px-2.5 text-xs">
                   <UsersRound className="size-3.5" />
                   All accounts
