@@ -56,6 +56,7 @@ function PassengerDashboard({ profile }: { profile: Profile }) {
             </Button>
           </div>
         </div>
+        {/* Inactive tabs unmount, so each one only fetches its data while open. */}
         <TabsContent value="overview">
           <OverviewTab onOpenTrip={setOpenTrip} />
         </TabsContent>
