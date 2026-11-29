@@ -8,7 +8,7 @@ import { ArrowRight, MapPin } from "lucide-react";
 import { RatingText, Stat, VehicleTag } from "@/components/ride-bits";
 import { TripHistory } from "@/components/trip-history";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import { Skeleton } from "@/components/ui/skeleton";
 import { fetcher } from "@/lib/api";
@@ -35,7 +35,7 @@ function weekLabel(iso: string) {
 }
 
 /** Stats, weekly spending, vehicle mix, frequent destinations and recent trips. */
-export function OverviewTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }) {
+export function OverviewTab({ onOpenTrip, onViewAll }: { onOpenTrip: (id: string) => void; onViewAll?: () => void }) {
   const router = useRouter();
   const { data: s } = useSWR<PassengerSummary>("/api/passenger/summary", fetcher);
   const { data: recent } = useSWR<Trip[]>(`/api/trips?limit=${RECENT_LIMIT}`, fetcher);
@@ -189,6 +189,13 @@ export function OverviewTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }
           <CardHeader>
             <CardTitle>Recent trips</CardTitle>
             <CardDescription>Select a trip for its receipt and details</CardDescription>
+            {onViewAll && (
+              <CardAction>
+                <Button size="sm" variant="ghost" onClick={onViewAll}>
+                  View all <ArrowRight />
+                </Button>
+              </CardAction>
+            )}
           </CardHeader>
           <CardContent>
             <TripHistory trips={recent} empty="No trips yet." onSelect={(t) => onOpenTrip(t.id)} />
