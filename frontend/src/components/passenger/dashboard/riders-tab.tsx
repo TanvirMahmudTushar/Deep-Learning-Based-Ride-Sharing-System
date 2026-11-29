@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatDateTime } from "@/lib/format";
 import type { PassengerRiderEntry } from "@/lib/types";
 
+/** One rider with their stats and a single action (remove or unblock). */
 function RiderRow({ r, action, busy, onAction }: { r: PassengerRiderEntry; action: string; busy: boolean; onAction: () => void }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-muted/50 px-3 py-2.5 text-sm">
