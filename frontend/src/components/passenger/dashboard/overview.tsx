@@ -82,7 +82,7 @@ export function OverviewTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
         <Stat label="Rides completed" value={s.trips_completed} hint={`${s.rides_this_month} this month`} />
         <Stat label="Total spent" value={formatTaka(s.spent_total)} hint={`${formatTaka(s.spent_this_month)} this month`} />
-        <Stat label="Average fare" value={formatTaka(s.avg_fare)} />
+        <Stat label="Average fare" value={formatTaka(s.avg_fare)} hint="Per completed ride" />
         <Stat label="Distance travelled" value={formatKm(s.distance_km_total)} hint={`${formatMinutes(s.minutes_total)} on the road`} />
         <Stat label="Your average rating" value={<RatingText rating={s.avg_rating_given} />} hint="Stars you gave riders" />
         <Stat label="Cancelled" value={s.trips_cancelled} hint={`${s.cancelled_by_you} by you`} />
