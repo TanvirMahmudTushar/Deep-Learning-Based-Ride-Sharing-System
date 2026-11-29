@@ -16,6 +16,7 @@ import { api, fetcher } from "@/lib/api";
 import { setPrefill } from "@/lib/prefill";
 import type { SavedPlace, Zone } from "@/lib/types";
 
+/** Saved places: add by map pin or area, then book from or to them. */
 export function PlacesTab() {
   const router = useRouter();
   const { data: places, mutate } = useSWR<SavedPlace[]>("/api/passenger/places", fetcher);
