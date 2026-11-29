@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
-import { Ban, Heart } from "lucide-react";
+import { Ban, Heart, Loader2 } from "lucide-react";
 import { CountBadge, RatingText, VehicleTag } from "@/components/ride-bits";
 import { setRiderPreference, usePassengerRiders } from "@/components/passenger/rider-preference";
 import { Button } from "@/components/ui/button";
@@ -30,7 +30,7 @@ function RiderRow({ r, action, busy, onAction }: { r: PassengerRiderEntry; actio
       <div className="flex items-center gap-3">
         <RatingText rating={r.rating} />
         <Button size="sm" variant="outline" disabled={busy} aria-label={`${action} ${r.name}`} onClick={onAction}>
-          {action}
+          {busy && <Loader2 className="animate-spin" />} {action}
         </Button>
       </div>
     </div>
