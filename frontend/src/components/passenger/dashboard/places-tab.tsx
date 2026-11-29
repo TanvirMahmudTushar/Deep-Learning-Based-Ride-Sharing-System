@@ -98,7 +98,7 @@ export function PlacesTab() {
                 </div>
               </div>
               <div className="space-y-2">
-                <Label>Location</Label>
+                <Label htmlFor="place-location">Location</Label>
                 <Select
                   value=""
                   onValueChange={(id) => {
@@ -106,7 +106,7 @@ export function PlacesTab() {
                     if (z) setPoint({ lat: z.lat, lng: z.lng });
                   }}
                 >
-                  <SelectTrigger className="w-full">
+                  <SelectTrigger id="place-location" className="w-full">
                     <SelectValue placeholder={point ? `Pinned ${formatPoint(point)}` : "Choose an area or click the map"} />
                   </SelectTrigger>
                   <SelectContent>
