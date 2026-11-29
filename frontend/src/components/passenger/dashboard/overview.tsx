@@ -70,6 +70,7 @@ export function OverviewTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }
   }
 
   const weekly = s.weekly.map((w) => ({ ...w, label: weekLabel(w.week_start) }));
+  const weeklyTotal = weekly.reduce((sum, w) => sum + w.spent, 0);
   const vehicleTotal = Object.values(s.by_vehicle).reduce((a, b) => a + b, 0) || 1;
 
   function bookTo(d: PassengerSummary["top_destinations"][number]) {
@@ -92,7 +93,7 @@ export function OverviewTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }
         <Card>
           <CardHeader>
             <CardTitle>Weekly spending</CardTitle>
-            <CardDescription>Completed rides over the last 12 weeks · weeks start on Saturday</CardDescription>
+            <CardDescription>{formatTaka(weeklyTotal)} on completed rides over the last 12 weeks · weeks start on Saturday</CardDescription>
           </CardHeader>
           <CardContent>
             <ChartContainer config={spendConfig} className="aspect-auto h-60 w-full">
