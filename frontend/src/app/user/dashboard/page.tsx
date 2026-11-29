@@ -85,6 +85,7 @@ function PassengerDashboard({ profile }: { profile: Profile }) {
   );
 }
 
+/** /user/dashboard: passenger-only, rendered inside the portal shell once the profile has loaded. */
 export default function PassengerDashboardPage() {
   return (
     <PortalShell role="user" nav={PASSENGER_NAV}>
