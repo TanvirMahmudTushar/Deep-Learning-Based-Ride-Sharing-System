@@ -94,7 +94,7 @@ export function TripsTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }) {
               >
                 <TableCell className="whitespace-nowrap text-muted-foreground">{formatDateTime(t.requested_at)}</TableCell>
                 <TableCell className="max-w-72">
-                  <div className="truncate">
+                  <div className="truncate" title={`${t.pickup_address} → ${t.drop_address}`}>
                     {t.pickup_address} → {t.drop_address}
                   </div>
                 </TableCell>
