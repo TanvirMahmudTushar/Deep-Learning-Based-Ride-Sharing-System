@@ -24,6 +24,7 @@ export function PlacesTab() {
   const [label, setLabel] = useState("");
   const [point, setPoint] = useState<{ lat: number; lng: number } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState<string | null>(null);
 
   async function add(e: FormEvent) {
     e.preventDefault();
@@ -44,12 +45,15 @@ export function PlacesTab() {
   }
 
   async function remove(p: SavedPlace) {
+    setDeleting(p.id);
     try {
       await api(`/api/passenger/places/${p.id}`, { method: "DELETE" });
       await mutate();
       toast.success(`Deleted "${p.label}"`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not delete place");
+    } finally {
+      setDeleting(null);
     }
   }
 
@@ -134,7 +138,7 @@ export function PlacesTab() {
                   <Button size="xs" variant="secondary" onClick={() => book(p, "drop")}>
                     Go here
                   </Button>
-                  <Button size="icon-xs" variant="ghost" aria-label={`Delete ${p.label}`} onClick={() => remove(p)}>
+                  <Button size="icon-xs" variant="ghost" aria-label={`Delete ${p.label}`} disabled={deleting === p.id} onClick={() => void remove(p)}>
                     <Trash2 />
                   </Button>
                 </div>
