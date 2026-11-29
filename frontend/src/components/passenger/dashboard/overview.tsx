@@ -142,7 +142,7 @@ export function OverviewTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }
                       {n} · {pct}%
                     </span>
                   </div>
-                  <div className="h-2 rounded-full bg-muted">
+                  <div className="h-2 rounded-full bg-muted" aria-hidden>
                     <div className="h-2 rounded-full" style={{ width: `${pct}%`, background: VEHICLE_COLOR[vt] }} />
                   </div>
                 </div>
