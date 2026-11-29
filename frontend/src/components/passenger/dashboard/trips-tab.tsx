@@ -80,7 +80,7 @@ export function TripsTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }) {
             {data && trips.length === 0 && (
               <TableRow>
                 <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
-                  No trips here.
+                  {filter === "all" ? "No trips yet." : `No ${filter} trips.`}
                 </TableCell>
               </TableRow>
             )}
