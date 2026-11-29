@@ -19,6 +19,7 @@ import type { PassengerSummary, Trip, VehicleType } from "@/lib/types";
 // One series, so one neutral ink: blue/orange/aqua are reserved for vehicle identity across the app.
 const spendConfig = { spent: { label: "Spent (৳)", color: "#c3c2b7" } } satisfies ChartConfig;
 
+/** "2026-11-21" -> "21 Nov". Parsed as local midnight so the day never shifts across time zones. */
 function weekLabel(iso: string) {
   return new Date(`${iso}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
