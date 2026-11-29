@@ -17,7 +17,7 @@ function RiderRow({ r, action, busy, onAction }: { r: PassengerRiderEntry; actio
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-muted/50 px-3 py-2.5 text-sm">
       <div className="min-w-0 space-y-0.5">
         <div className="flex items-center gap-2 font-medium">
-          {r.name}
+          <span className="truncate">{r.name}</span>
           {r.vehicle_type && <VehicleTag type={r.vehicle_type} className="text-xs font-normal" />}
         </div>
         <div className="text-xs text-muted-foreground">
