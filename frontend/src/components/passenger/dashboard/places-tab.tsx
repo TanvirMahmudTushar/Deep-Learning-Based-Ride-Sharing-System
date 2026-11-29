@@ -143,7 +143,7 @@ export function PlacesTab() {
                   <Icon className="size-4 shrink-0 text-muted-foreground" />
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-medium" title={p.label}>{p.label}</div>
-                    <div className="truncate text-xs text-muted-foreground">{p.address}</div>
+                    <div className="truncate text-xs text-muted-foreground" title={p.address}>{p.address}</div>
                   </div>
                   <Button size="xs" variant="secondary" onClick={() => book(p, "pickup")}>
                     From here
