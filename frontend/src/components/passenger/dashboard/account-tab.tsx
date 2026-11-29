@@ -67,6 +67,7 @@ function ProfileForm({ profile }: { profile: Profile }) {
   );
 }
 
+/** Profile details and password change. */
 export function AccountTab({ profile }: { profile: Profile }) {
   const { data: s } = useSWR<PassengerSummary>("/api/passenger/summary", fetcher);
   const since = s?.member_since ? new Date(s.member_since).toLocaleDateString("en-GB", { month: "long", year: "numeric" }) : null;
