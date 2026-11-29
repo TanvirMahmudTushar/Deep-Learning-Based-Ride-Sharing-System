@@ -42,7 +42,7 @@ export function OverviewTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }
 
   if (!s) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-4" aria-busy="true">
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
           {Array.from({ length: 6 }, (_, i) => (
             <Skeleton key={i} className="h-24" />
