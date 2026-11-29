@@ -38,7 +38,7 @@ function PassengerDashboard({ profile }: { profile: Profile }) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 id="dashboard-title" className="text-xl font-semibold tracking-tight">Hi, {firstName}</h1>
-            <p className="text-sm text-muted-foreground">Your rides, spending and saved places</p>
+            <p className="text-sm text-muted-foreground">Your rides, spending, riders and saved places</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <TabsList>
