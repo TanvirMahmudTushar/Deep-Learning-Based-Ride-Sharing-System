@@ -16,6 +16,11 @@ import { api, fetcher } from "@/lib/api";
 import { setPrefill } from "@/lib/prefill";
 import type { SavedPlace, Zone } from "@/lib/types";
 
+/** Pin coordinates to four decimals (~11 m), enough to tell two pins apart. */
+function formatPoint(p: { lat: number; lng: number }) {
+  return `${p.lat.toFixed(4)}, ${p.lng.toFixed(4)}`;
+}
+
 /** Saved places: add by map pin or area, then book from or to them. */
 export function PlacesTab() {
   const router = useRouter();
@@ -98,7 +103,7 @@ export function PlacesTab() {
                   }}
                 >
                   <SelectTrigger className="w-full">
-                    <SelectValue placeholder={point ? `Pinned ${point.lat.toFixed(4)}, ${point.lng.toFixed(4)}` : "Choose an area or click the map"} />
+                    <SelectValue placeholder={point ? `Pinned ${formatPoint(point)}` : "Choose an area or click the map"} />
                   </SelectTrigger>
                   <SelectContent>
                     {zones.map((z) => (
