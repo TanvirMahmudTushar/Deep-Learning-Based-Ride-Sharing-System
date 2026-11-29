@@ -19,6 +19,9 @@ import type { Profile } from "@/lib/types";
 
 type DashboardTab = "overview" | "trips" | "reviews" | "riders" | "places" | "account";
 
+/** SWR keys whose data can change when a trip is rated, reported or cancelled. */
+const isTripKey = (key: unknown) => typeof key === "string" && (key.startsWith("/api/trips") || key.startsWith("/api/passenger"));
+
 /** Passenger home: overview, trips, reviews, riders, saved places and account in one tabbed view. */
 function PassengerDashboard({ profile }: { profile: Profile }) {
   const [tab, setTab] = useState<DashboardTab>("overview");
@@ -26,7 +29,7 @@ function PassengerDashboard({ profile }: { profile: Profile }) {
   const { mutate } = useSWRConfig();
 
   // A rating or report changes summary and list data; refresh every trip-related key.
-  const refreshTrips = () => void mutate((key) => typeof key === "string" && (key.startsWith("/api/trips") || key.startsWith("/api/passenger")));
+  const refreshTrips = () => void mutate(isTripKey);
 
   return (
     <main className="min-h-0 flex-1 overflow-y-auto">
