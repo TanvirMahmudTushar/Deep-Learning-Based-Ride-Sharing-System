@@ -148,7 +148,7 @@ export function PlacesTab() {
                   <Button size="xs" variant="secondary" aria-label={`Book a ride from ${p.label}`} onClick={() => book(p, "pickup")}>
                     From here
                   </Button>
-                  <Button size="xs" variant="secondary" onClick={() => book(p, "drop")}>
+                  <Button size="xs" variant="secondary" aria-label={`Book a ride to ${p.label}`} onClick={() => book(p, "drop")}>
                     Go here
                   </Button>
                   <Button size="icon-xs" variant="ghost" aria-label={`Delete ${p.label}`} disabled={deleting === p.id} onClick={() => void remove(p)}>
