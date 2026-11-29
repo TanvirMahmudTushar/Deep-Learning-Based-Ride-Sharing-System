@@ -657,4 +657,48 @@ def test_rider_sos_and_traffic_stop_checkin(client, user_h, rider_h, admin_h):
         db.commit()
 
 
+def test_rider_rates_passenger_and_updates_offer_rating(client, user_h, rider_h):
+    with SessionLocal() as db:
+        db.execute(update(Rider).where(Rider.is_simulated.is_(True)).values(is_online=False))
+        db.commit()
+
+    assert client.post("/api/rider/online", headers=rider_h, json={"is_online": True, "lat": GULSHAN["lat"], "lng": GULSHAN["lng"]}).status_code == 200
+    trip = client.post("/api/trips", headers=user_h, json={"pickup": GULSHAN, "drop": DHANMONDI, "vehicle_type": "bike"}).json()
+    trip_id = trip["id"]
+    assert client.post(f"/api/rider/offers/{trip_id}/accept", headers=rider_h).status_code == 200
+
+    # Cannot rate before completion
+    assert client.post(f"/api/rider/trips/{trip_id}/rate", headers=rider_h, json={"stars": 5}).status_code == 409
+
+    assert client.post(f"/api/rider/trips/{trip_id}/arrived", headers=rider_h).status_code == 200
+    assert client.post(f"/api/rider/trips/{trip_id}/start", headers=rider_h).status_code == 200
+    with SessionLocal() as db:
+        t = db.get(Trip, trip_id)
+        t.started_at = t.started_at - timedelta(minutes=1)
+        db.commit()
+    assert client.post("/api/rider/location", headers=rider_h, json={"lat": DHANMONDI["lat"], "lng": DHANMONDI["lng"]}).status_code == 200
+    assert client.post(f"/api/rider/trips/{trip_id}/complete", headers=rider_h).status_code == 200
+    assert client.post(f"/api/rider/trips/{trip_id}/collect", headers=rider_h).status_code == 200
+
+    rated = client.post(
+        f"/api/rider/trips/{trip_id}/rate",
+        headers=rider_h,
+        json={"stars": 5, "tags": ["Polite", "On time"]},
+    )
+    assert rated.status_code == 200, rated.text
+    assert rated.json()["passenger_rated_stars"] == 5
+
+    # One rating per trip
+    assert client.post(f"/api/rider/trips/{trip_id}/rate", headers=rider_h, json={"stars": 4}).status_code == 409
+
+    # Next offer surfaces the updated passenger rating
+    assert client.post("/api/rider/location", headers=rider_h, json={"lat": GULSHAN["lat"], "lng": GULSHAN["lng"]}).status_code == 200
+    trip2 = client.post("/api/trips", headers=user_h, json={"pickup": GULSHAN, "drop": DHANMONDI, "vehicle_type": "bike"}).json()
+    offer = client.get("/api/rider/offer", headers=rider_h)
+    assert offer.status_code == 200
+    assert offer.json()["trip"]["passenger_rating"] == 5.0
+    assert offer.json()["trip"]["passenger_rating_count"] == 1
+    assert client.post(f"/api/trips/{trip2['id']}/cancel", headers=user_h, json={}).status_code == 200
+
+
 

@@ -145,6 +145,7 @@ export interface Trip {
   payment: TripPayment | null;
   rating: number | null;
   rating_comment: string | null;
+  passenger_rated_stars?: number | null;
   has_alert: boolean;
   sos_active: boolean;
   rider_sos_active?: boolean;

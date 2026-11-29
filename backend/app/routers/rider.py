@@ -1,5 +1,6 @@
 """Rider portal endpoints: availability, offers and the trip lifecycle from the driver's side."""
 
+import json
 from collections import defaultdict
 from datetime import timedelta
 from typing import Annotated
@@ -11,9 +12,9 @@ from app.brta import normalize_plate
 from app.config import settings
 from app.db import local_day_start, utcnow
 from app.geo import haversine_km
-from app.models import DemandForecast, MatchScore, Payment, Profile, Rider, Trip, Vehicle
+from app.models import DemandForecast, MatchScore, PassengerRating, Payment, Profile, Rider, Trip, Vehicle
 from app.routers.auth import phone_taken
-from app.schemas import RiderCancelIn, RiderContactIn, RiderOnboardingVehicleIn, RiderSafetyIn, AutoDriveIn, LocationIn, MessageIn, OfferOut, OnlineIn, RiderMe, TripOut, iso_utc, live_eta_min, normalize_phone, rider_rating, trip_out, vehicle_out
+from app.schemas import PassengerRateIn, RiderCancelIn, RiderContactIn, RiderOnboardingVehicleIn, RiderSafetyIn, AutoDriveIn, LocationIn, MessageIn, OfferOut, OnlineIn, RiderMe, TripOut, iso_utc, live_eta_min, normalize_phone, rider_rating, trip_out, vehicle_out
 from app.security import DB, CurrentRider, verify_password
 from app.realtime import ADMINS, emit
 from app.services import alerts, availability, demand, documents, messages, payments, pricing, weather
@@ -270,6 +271,29 @@ def safety_alert(trip_id: str, body: RiderSafetyIn, db: DB, rider: CurrentRider)
         raise HTTPException(status.HTTP_409_CONFLICT, "Safety alerts are for active trips")
     alerts.raise_rider_safety(db, trip, body.kind, body.note, body.lat, body.lng)
     db.commit()
+    return trip_out(db, trip, for_rider=True)
+
+
+@router.post("/trips/{trip_id}/rate", response_model=TripOut)
+def rate_passenger(trip_id: str, body: PassengerRateIn, db: DB, rider: CurrentRider):
+    trip = _assigned_trip(db, rider, trip_id)
+    if trip.status != "completed":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Rate the passenger after the trip is completed")
+    if trip.passenger_rating:
+        raise HTTPException(status.HTTP_409_CONFLICT, "You already rated this passenger")
+    tags = [t.strip()[:40] for t in body.tags if t.strip()][:6]
+    db.add(
+        PassengerRating(
+            trip_id=trip.id,
+            rider_id=rider.id,
+            user_id=trip.user_id,
+            stars=body.stars,
+            tags_json=json.dumps(tags),
+            comment=body.comment.strip(),
+        )
+    )
+    db.commit()
+    db.refresh(trip)
     return trip_out(db, trip, for_rider=True)
 
 

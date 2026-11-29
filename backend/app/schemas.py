@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.db import utcnow
 from app.geo import haversine_km
-from app.models import Rating, Rider, SafetyAlert, Trip, Vehicle
+from app.models import PassengerRating, Rating, Rider, SafetyAlert, Trip, Vehicle
 from app.services import cancel_fees
 from app.services.predictors import eta_predictor
 from app.services.routing import DETOUR_FACTOR
@@ -288,6 +288,12 @@ class RateIn(BaseModel):
     comment: str = Field(default="", max_length=500)
 
 
+class PassengerRateIn(BaseModel):
+    stars: int = Field(ge=1, le=5)
+    tags: list[str] = Field(default_factory=list, max_length=6)
+    comment: str = Field(default="", max_length=300)
+
+
 class PaymentOut(BaseModel):
     method: str
     amount: float
@@ -328,6 +334,7 @@ class TripOut(BaseModel):
     payment: PaymentOut | None
     rating: int | None
     rating_comment: str | None
+    passenger_rated_stars: int | None = None
     has_alert: bool
     sos_active: bool
     rider_sos_active: bool = False
@@ -374,7 +381,7 @@ def rider_rating(db: Session, rider_id: str) -> tuple[float | None, int]:
 
 def passenger_rating(db: Session, user_id: str) -> tuple[float | None, int]:
     avg, count = db.execute(
-        select(func.avg(Rating.stars), func.count(Rating.id)).join(Trip, Trip.id == Rating.trip_id).where(Trip.user_id == user_id)
+        select(func.avg(PassengerRating.stars), func.count(PassengerRating.id)).where(PassengerRating.user_id == user_id)
     ).one()
     return (round(float(avg), 2) if avg is not None else None), int(count)
 
@@ -456,6 +463,7 @@ def trip_out(db: Session, trip: Trip, include_route: bool = True, for_rider: boo
         ),
         rating=trip.rating.stars if trip.rating else None,
         rating_comment=(trip.rating.comment or None) if trip.rating else None,
+        passenger_rated_stars=trip.passenger_rating.stars if (for_rider and trip.passenger_rating) else None,
         has_alert=bool(alert_types & DETECTOR_ALERTS),
         sos_active="sos" in alert_types and not for_rider,
         rider_sos_active="rider_sos" in alert_types and for_rider,
