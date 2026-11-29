@@ -64,7 +64,9 @@ export function ReviewsTab({ onOpenTrip }: { onOpenTrip: (id: string) => void })
         >
           <div className="flex items-center justify-between gap-2">
             <Stars n={r.stars} />
-            <span className="text-xs text-muted-foreground">{formatDateTime(r.requested_at)}</span>
+            <span className="text-xs text-muted-foreground" title={`Rated ${formatDateTime(r.rated_at)}`}>
+              {formatDateTime(r.requested_at)}
+            </span>
           </div>
           {r.comment ? <p className="text-sm text-pretty">“{r.comment}”</p> : <p className="text-sm text-muted-foreground">No comment</p>}
           <div className="truncate text-xs text-muted-foreground">
