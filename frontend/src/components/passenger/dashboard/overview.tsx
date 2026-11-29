@@ -169,7 +169,7 @@ export function OverviewTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }
                     {plural(d.trips, "ride")} · last by {VEHICLE_LABEL[d.vehicle_type]}
                   </div>
                 </div>
-                <Button size="sm" variant="secondary" onClick={() => bookTo(d)}>
+                <Button size="sm" variant="secondary" aria-label={`Book a ride to ${d.address}`} onClick={() => bookTo(d)}>
                   Book <ArrowRight />
                 </Button>
               </div>
