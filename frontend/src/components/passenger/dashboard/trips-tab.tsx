@@ -26,6 +26,8 @@ export function TripsTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }) {
     fetcher,
   );
   const trips = data?.flat() ?? [];
+  // A short page means the server has nothing more to send.
+  const done = !!data && data[data.length - 1].length < PAGE;
   const [exporting, setExporting] = useState(false);
 
   async function exportCsv() {
@@ -42,7 +44,6 @@ export function TripsTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }) {
       setExporting(false);
     }
   }
-  const done = !!data && data[data.length - 1].length < PAGE;
 
   return (
     <div className="space-y-4">
