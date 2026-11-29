@@ -47,7 +47,7 @@ function ProfileForm({ profile }: { profile: Profile }) {
       </div>
       <div className="space-y-2">
         <Label htmlFor="acct-email">Email</Label>
-        <Input id="acct-email" value={profile.email} disabled />
+        <Input id="acct-email" type="email" value={profile.email} autoComplete="email" disabled />
         <p className="text-xs text-muted-foreground">Your email can&apos;t be changed.</p>
       </div>
       <Button type="submit" disabled={!dirty || saving}>
