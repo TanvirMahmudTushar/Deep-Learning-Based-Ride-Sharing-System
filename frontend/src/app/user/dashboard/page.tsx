@@ -41,7 +41,7 @@ function PassengerDashboard({ profile }: { profile: Profile }) {
             <p className="text-sm text-muted-foreground">Your rides, spending, riders and saved places</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <TabsList aria-label="Dashboard sections">
+            <TabsList aria-label="Dashboard sections" className="max-w-full overflow-x-auto">
               <TabsTrigger value="overview">Overview</TabsTrigger>
               <TabsTrigger value="trips">Trips</TabsTrigger>
               <TabsTrigger value="reviews">Reviews</TabsTrigger>
