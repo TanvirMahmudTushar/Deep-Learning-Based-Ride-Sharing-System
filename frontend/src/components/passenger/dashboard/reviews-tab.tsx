@@ -69,7 +69,7 @@ export function ReviewsTab({ onOpenTrip }: { onOpenTrip: (id: string) => void })
             </span>
           </div>
           {r.comment ? <p className="text-sm text-pretty">“{r.comment}”</p> : <p className="text-sm text-muted-foreground">No comment</p>}
-          <div className="truncate text-xs text-muted-foreground">
+          <div className="truncate text-xs text-muted-foreground" title={`${r.pickup_address} → ${r.drop_address}`}>
             {r.pickup_address} → {r.drop_address}
           </div>
           <div className="flex items-center justify-between text-xs text-muted-foreground">
