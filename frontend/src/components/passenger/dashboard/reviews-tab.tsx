@@ -10,6 +10,7 @@ import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { PassengerReview } from "@/lib/types";
 
+/** Read-only 1–5 star row. */
 function Stars({ n }: { n: number }) {
   return (
     <span className="inline-flex" aria-label={`${n} out of 5 stars`}>
