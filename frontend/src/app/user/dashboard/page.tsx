@@ -27,6 +27,7 @@ function PassengerDashboard({ profile }: { profile: Profile }) {
   const [tab, setTab] = useState<DashboardTab>("overview");
   const [openTrip, setOpenTrip] = useState<string | null>(null);
   const { mutate } = useSWRConfig();
+  const firstName = profile.full_name.trim().split(/\s+/)[0] || "there";
 
   // A rating or report changes summary and list data; refresh every trip-related key.
   const refreshTrips = () => void mutate(isTripKey);
@@ -36,7 +37,7 @@ function PassengerDashboard({ profile }: { profile: Profile }) {
       <Tabs value={tab} onValueChange={(value) => setTab(value as DashboardTab)} className="mx-auto w-full max-w-7xl gap-4 p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-xl font-semibold tracking-tight">Hi, {profile.full_name.split(" ")[0]}</h1>
+            <h1 className="text-xl font-semibold tracking-tight">Hi, {firstName}</h1>
             <p className="text-sm text-muted-foreground">Your rides, spending and saved places</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
