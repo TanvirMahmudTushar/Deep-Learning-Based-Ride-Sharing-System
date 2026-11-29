@@ -19,6 +19,9 @@ import type { PassengerSummary, Trip, VehicleType } from "@/lib/types";
 // One series, so one neutral ink: blue/orange/aqua are reserved for vehicle identity across the app.
 const spendConfig = { spent: { label: "Spent (৳)", color: "#c3c2b7" } } satisfies ChartConfig;
 
+/** Fixed order so the bars don't jump around as counts change. */
+const VEHICLE_ORDER: VehicleType[] = ["bike", "cng", "car"];
+
 /** "2026-11-21" -> "21 Nov". Parsed as local midnight so the day never shifts across time zones. */
 function weekLabel(iso: string) {
   return new Date(`${iso}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
@@ -119,7 +122,7 @@ export function OverviewTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            {(["bike", "cng", "car"] as VehicleType[]).map((vt) => {
+            {VEHICLE_ORDER.map((vt) => {
               const n = s.by_vehicle[vt];
               const pct = Math.round((n / vehicleTotal) * 100);
               return (
