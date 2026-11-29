@@ -159,6 +159,7 @@ export function OverviewTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }
             <CardDescription>Book again in one tap</CardDescription>
           </CardHeader>
           <CardContent className="space-y-2">
+            {s.top_destinations.length === 0 && <p className="text-sm text-muted-foreground">Places you ride to often will show up here.</p>}
             {s.top_destinations.map((d) => (
               <div key={d.address} className="flex items-center gap-3 rounded-lg border p-3 text-sm">
                 <MapPin className="size-4 shrink-0 text-muted-foreground" />
