@@ -30,8 +30,9 @@ export function PlacesTab() {
     if (!point) return;
     setSaving(true);
     try {
-      await api("/api/passenger/places", { json: { label, ...point } });
-      toast.success(`Saved "${label}"`);
+      const name = label.trim();
+      await api("/api/passenger/places", { json: { label: name, ...point } });
+      toast.success(`Saved "${name}"`);
       setLabel("");
       setPoint(null);
       await mutate();
