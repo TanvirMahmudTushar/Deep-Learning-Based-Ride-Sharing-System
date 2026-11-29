@@ -31,6 +31,9 @@ function PassengerDashboard({ profile }: { profile: Profile }) {
 
   // A rating or report changes summary and list data; refresh every trip-related key.
   const refreshTrips = () => void mutate(isTripKey);
+  const closeTrip = (open: boolean) => {
+    if (!open) setOpenTripId(null);
+  };
 
   return (
     <main aria-labelledby="dashboard-title" className="min-h-0 flex-1 overflow-y-auto">
@@ -76,7 +79,7 @@ function PassengerDashboard({ profile }: { profile: Profile }) {
           <AccountTab profile={profile} />
         </TabsContent>
       </Tabs>
-      <TripDetailDialog tripId={openTripId} onOpenChange={(open) => !open && setOpenTripId(null)} onChanged={refreshTrips} />
+      <TripDetailDialog tripId={openTripId} onOpenChange={closeTrip} onChanged={refreshTrips} />
     </main>
   );
 }
