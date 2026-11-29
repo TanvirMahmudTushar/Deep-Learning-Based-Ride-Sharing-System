@@ -14,6 +14,7 @@ import { formatDateTime, formatKm, formatTaka } from "@/lib/format";
 import type { Trip } from "@/lib/types";
 
 const PAGE = 25;
+const COLUMN_COUNT = 7;
 
 type TripFilter = "all" | "completed" | "cancelled";
 
@@ -79,14 +80,14 @@ export function TripsTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }) {
           <TableBody>
             {!data && (
               <TableRow>
-                <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
+                <TableCell colSpan={COLUMN_COUNT} className="py-8 text-center text-muted-foreground">
                   Loading trips…
                 </TableCell>
               </TableRow>
             )}
             {data && trips.length === 0 && (
               <TableRow>
-                <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
+                <TableCell colSpan={COLUMN_COUNT} className="py-8 text-center text-muted-foreground">
                   {filter === "all" ? "No trips yet." : `No ${filter} trips.`}
                 </TableCell>
               </TableRow>
