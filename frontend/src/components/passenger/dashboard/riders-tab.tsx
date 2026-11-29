@@ -29,7 +29,7 @@ function RiderRow({ r, action, busy, onAction }: { r: PassengerRiderEntry; actio
       </div>
       <div className="flex items-center gap-3">
         <RatingText rating={r.rating} />
-        <Button size="sm" variant="outline" disabled={busy} onClick={onAction}>
+        <Button size="sm" variant="outline" disabled={busy} aria-label={`${action} ${r.name}`} onClick={onAction}>
           {action}
         </Button>
       </div>
