@@ -79,6 +79,7 @@ function PassengerDashboard({ profile }: { profile: Profile }) {
           <AccountTab profile={profile} />
         </TabsContent>
       </Tabs>
+      {/* One shared dialog: any tab opens it through onOpenTrip. */}
       <TripDetailDialog tripId={openTripId} onOpenChange={closeTrip} onChanged={refreshTrips} />
     </main>
   );
