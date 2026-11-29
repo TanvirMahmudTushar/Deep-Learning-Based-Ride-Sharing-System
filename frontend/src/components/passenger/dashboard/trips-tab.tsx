@@ -15,9 +15,11 @@ import type { Trip } from "@/lib/types";
 
 const PAGE = 25;
 
+type TripFilter = "all" | "completed" | "cancelled";
+
 /** Paginated trip history with a status filter and CSV export. */
 export function TripsTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }) {
-  const [filter, setFilter] = useState("all");
+  const [filter, setFilter] = useState<TripFilter>("all");
   const statusParam = filter === "all" ? "" : `&status_filter=${filter}`;
   const { data, size, setSize, isValidating } = useSWRInfinite<Trip[]>(
     (index, previous: Trip[] | null) => (previous && previous.length < PAGE ? null : `/api/trips?limit=${PAGE}&offset=${index * PAGE}${statusParam}`),
@@ -45,7 +47,7 @@ export function TripsTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Tabs value={filter} onValueChange={setFilter}>
+        <Tabs value={filter} onValueChange={(value) => setFilter(value as TripFilter)}>
           <TabsList>
             <TabsTrigger value="all">All</TabsTrigger>
             <TabsTrigger value="completed">Completed</TabsTrigger>
