@@ -37,7 +37,7 @@ function PassengerDashboard({ profile }: { profile: Profile }) {
       <Tabs value={tab} onValueChange={(value) => setTab(value as DashboardTab)} className="mx-auto w-full max-w-7xl gap-4 p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-xl font-semibold tracking-tight">Hi, {firstName}</h1>
+            <h1 id="dashboard-title" className="text-xl font-semibold tracking-tight">Hi, {firstName}</h1>
             <p className="text-sm text-muted-foreground">Your rides, spending and saved places</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
