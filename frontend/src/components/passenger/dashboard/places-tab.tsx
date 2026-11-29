@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api, fetcher } from "@/lib/api";
+import { plural } from "@/lib/format";
 import { setPrefill } from "@/lib/prefill";
 import type { SavedPlace, Zone } from "@/lib/types";
 
@@ -129,7 +130,7 @@ export function PlacesTab() {
         <Card>
           <CardHeader>
             <CardTitle>Saved places</CardTitle>
-            <CardDescription>They appear as shortcuts when you book.</CardDescription>
+            <CardDescription>{places?.length ? `${plural(places.length, "place")} · shown as shortcuts when you book.` : "They appear as shortcuts when you book."}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-2">
             {places?.length === 0 && <p className="text-sm text-muted-foreground">No saved places yet.</p>}
