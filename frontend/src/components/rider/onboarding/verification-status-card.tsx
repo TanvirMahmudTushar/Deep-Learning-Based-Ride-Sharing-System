@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SPRING_BOUNCY, SPRING_UI } from "@/components/ui/motion";
 import { fetcher } from "@/lib/api";
-import { VEHICLE_LABEL } from "@/lib/format";
+import { riderVehicleLabel, translateRiderError, useRiderLang } from "@/lib/rider-i18n";
 import { cn } from "@/lib/utils";
 import type { DocumentsOverview, RiderMe } from "@/lib/types";
 
@@ -26,6 +26,7 @@ export function VerificationStatusCard({
 }) {
   const { data: docs, mutate: refreshDocs } = useSWR<DocumentsOverview>("/api/rider/documents", fetcher);
   const [checking, setChecking] = useState(false);
+  const { lang, tx } = useRiderLang();
 
   const hasPhone = Boolean(me.phone?.trim());
   const hasVehicle = !!me.vehicle && !!me.license_no;
@@ -37,24 +38,24 @@ export function VerificationStatusCard({
 
   const steps = [
     {
-      label: "Account & Phone OTP",
+      label: tx("Account & Phone OTP", "অ্যাকাউন্ট ও ফোন OTP"),
       done: hasPhone,
-      detail: hasPhone ? `${me.phone} · Verified` : "Phone required",
+      detail: hasPhone ? `${me.phone} · ${tx("Verified", "যাচাইকৃত")}` : tx("Phone required", "ফোন নম্বর প্রয়োজন"),
     },
     {
-      label: "Vehicle Details",
+      label: tx("Vehicle Details", "গাড়ির তথ্য"),
       done: hasVehicle,
-      detail: me.vehicle ? `${VEHICLE_LABEL[me.vehicle.vehicle_type]} · ${me.vehicle.plate_no}` : "Pending",
+      detail: me.vehicle ? `${riderVehicleLabel(me.vehicle.vehicle_type, lang)} · ${me.vehicle.plate_no}` : tx("Pending", "অপেক্ষমাণ"),
     },
     {
-      label: "Documents (Optional)",
+      label: tx("Documents (Optional)", "ডকুমেন্টস (ঐচ্ছিক)"),
       done: allUploaded,
-      detail: docs ? `${uploadedCount}/${totalDocs} uploaded` : "Checking…",
+      detail: docs ? `${uploadedCount}/${totalDocs} ${tx("uploaded", "আপলোড")}` : tx("Checking…", "যাচাই হচ্ছে…"),
     },
     {
-      label: "Admin Verification",
+      label: tx("Admin Verification", "অ্যাডমিন যাচাই"),
       done: verified,
-      detail: verified ? "Verified" : suspended ? "Suspended" : "In review",
+      detail: verified ? tx("Verified", "যাচাইকৃত") : suspended ? tx("Suspended", "স্থগিত") : tx("In review", "পর্যালোচনাধীন"),
     },
   ];
 
@@ -64,14 +65,15 @@ export function VerificationStatusCard({
       const [freshMe] = await Promise.all([onRefresh(), refreshDocs()]);
       const nextStatus = freshMe?.status ?? me.status;
       if (nextStatus === "verified") {
-        toast.success("Your account is verified!");
+        toast.success(tx("Your account is verified!", "আপনার অ্যাকাউন্ট যাচাই হয়েছে!"));
       } else if (nextStatus === "suspended") {
-        toast.error("Your account is currently suspended.");
+        toast.error(tx("Your account is currently suspended.", "আপনার অ্যাকাউন্ট বর্তমানে স্থগিত রয়েছে।"));
       } else {
-        toast.success("Status refreshed");
+        toast.success(tx("Status refreshed", "অবস্থা হালনাগাদ হয়েছে"));
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to refresh verification status");
+      const msg = err instanceof Error ? err.message : "Failed to refresh verification status";
+      toast.error(translateRiderError(msg, lang));
     } finally {
       setChecking(false);
     }
@@ -108,18 +110,28 @@ export function VerificationStatusCard({
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-base font-semibold">
-              {verified ? "Background verification complete" : suspended ? "Account suspended" : "Verification in progress"}
+              {verified
+                ? tx("Background verification complete", "ব্যাকগ্রাউন্ড যাচাই সম্পন্ন")
+                : suspended
+                  ? tx("Account suspended", "অ্যাকাউন্ট স্থগিত")
+                  : tx("Verification in progress", "যাচাই প্রক্রিয়াধীন")}
             </h3>
             <Badge variant="outline" className="capitalize">
-              {me.status}
+              {verified ? tx("verified", "যাচাইকৃত") : suspended ? tx("suspended", "স্থগিত") : tx("pending", "অপেক্ষমাণ")}
             </Badge>
           </div>
           <p className="text-xs text-muted-foreground">
             {verified
-              ? "Your account is verified. You can now unlock the rider app and start accepting trips."
+              ? tx(
+                  "Your account is verified. You can now unlock the rider app and start accepting trips.",
+                  "আপনার অ্যাকাউন্ট যাচাই হয়েছে। এখন রাইডার অ্যাপ ব্যবহার করে ট্রিপ নিতে পারবেন।",
+                )
               : suspended
-                ? "Your account has been suspended. Please contact support."
-                : "Until an admin verifies your account, the rider app remains locked."}
+                ? tx("Your account has been suspended. Please contact support.", "আপনার অ্যাকাউন্ট স্থগিত করা হয়েছে। সাপোর্টে যোগাযোগ করুন।")
+                : tx(
+                    "Until an admin verifies your account, the rider app remains locked.",
+                    "অ্যাডমিন আপনার অ্যাকাউন্ট যাচাই না করা পর্যন্ত রাইডার অ্যাপ লক থাকবে।",
+                  )}
           </p>
         </div>
       </div>
@@ -127,7 +139,7 @@ export function VerificationStatusCard({
       <div className="space-y-2.5">
         {steps.map((s, idx) => (
           <motion.div
-            key={s.label}
+            key={idx}
             layout
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
@@ -150,22 +162,22 @@ export function VerificationStatusCard({
       {!verified && (
         <div className="grid grid-cols-2 gap-2.5">
           <Button type="button" variant="outline" onClick={() => onEditStep("vehicle")}>
-            Edit Vehicle
+            {tx("Edit Vehicle", "গাড়ি পরিবর্তন")}
           </Button>
           <Button type="button" variant="outline" onClick={() => onEditStep("documents")}>
-            Manage Docs
+            {tx("Manage Docs", "ডকুমেন্টস")}
           </Button>
         </div>
       )}
 
       {verified ? (
         <Button type="button" size="lg" className="h-11 w-full bg-emerald-500 text-emerald-950 hover:bg-emerald-400" onClick={onEnterApp}>
-          <Unlock /> Open Rider App
+          <Unlock /> {tx("Open Rider App", "রাইডার অ্যাপ খুলুন")}
         </Button>
       ) : (
         <Button type="button" size="lg" className="h-11 w-full" disabled={checking} onClick={() => void handleRefresh()}>
           <RefreshCw className={cn(checking && "animate-spin")} />
-          {checking ? "Checking…" : "Refresh Verification Status"}
+          {checking ? tx("Checking…", "যাচাই হচ্ছে…") : tx("Refresh Verification Status", "যাচাইয়ের অবস্থা দেখুন")}
         </Button>
       )}
     </motion.div>

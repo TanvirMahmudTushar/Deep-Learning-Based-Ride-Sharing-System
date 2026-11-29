@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { SPRING_UI } from "@/components/ui/motion";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
+import { translateRiderError, useRiderLang } from "@/lib/rider-i18n";
 import { useServerHealth } from "@/lib/server";
 
 const SQUARE_SIZE = 720;
@@ -45,6 +46,7 @@ export function SelfieCaptureDialog({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const { data: health } = useServerHealth();
+  const { lang, isBn, tx } = useRiderLang();
   const maxMb = health?.max_upload_mb ?? 5;
   const maxBytes = maxMb * 1024 * 1024;
 
@@ -92,8 +94,14 @@ export function SelfieCaptureDialog({
         if (cancelled) return;
         setCameraError(
           unsupported
-            ? "Live camera unavailable here. You can still take or choose a photo below."
-            : "Camera permission not granted. Use the button below to take or upload a clear selfie.",
+            ? tx(
+                "Live camera unavailable here. You can still take or choose a photo below.",
+                "এখানে লাইভ ক্যামেরা পাওয়া যায়নি। নিচ থেকে ছবি তুলুন বা বাছাই করুন।",
+              )
+            : tx(
+                "Camera permission not granted. Use the button below to take or upload a clear selfie.",
+                "ক্যামেরা অনুমতি দেওয়া হয়নি। নিচের বোতাম দিয়ে সেলফি তুলুন বা আপলোড করুন।",
+              ),
         );
       });
 
@@ -120,7 +128,7 @@ export function SelfieCaptureDialog({
     const blob = await cropToSquareBlob(canvas, video, w, h);
     if (!blob) return;
     if (blob.size > maxBytes) {
-      toast.error(`Files must be under ${maxMb} MB`);
+      toast.error(isBn ? `ফাইল ${maxMb} MB এর কম হতে হবে` : `Files must be under ${maxMb} MB`);
       return;
     }
     if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -130,8 +138,9 @@ export function SelfieCaptureDialog({
   }
 
   async function handleFilePick(file: File) {
+    const sizeErr = isBn ? `ফাইল ${maxMb} MB এর কম হতে হবে` : `Files must be under ${maxMb} MB`;
     if (file.size > maxBytes) {
-      toast.error(`Files must be under ${maxMb} MB`);
+      toast.error(sizeErr);
       return;
     }
     const canvas = canvasRef.current;
@@ -146,11 +155,11 @@ export function SelfieCaptureDialog({
       });
       const blob = await cropToSquareBlob(canvas, img, img.naturalWidth, img.naturalHeight);
       if (!blob) {
-        toast.error("Could not process selected image");
+        toast.error(tx("Could not process selected image", "নির্বাচিত ছবিটি প্রক্রিয়া করা যায়নি"));
         return;
       }
       if (blob.size > maxBytes) {
-        toast.error(`Files must be under ${maxMb} MB`);
+        toast.error(sizeErr);
         return;
       }
       if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -158,7 +167,7 @@ export function SelfieCaptureDialog({
       setPreviewUrl(URL.createObjectURL(blob));
       stopStream();
     } catch {
-      toast.error("Please choose a valid JPG, PNG, or WebP image");
+      toast.error(tx("Please choose a valid JPG, PNG, or WebP image", "অনুগ্রহ করে সঠিক JPG, PNG বা WebP ছবি বাছাই করুন"));
     } finally {
       URL.revokeObjectURL(tempUrl);
     }
@@ -174,7 +183,7 @@ export function SelfieCaptureDialog({
   async function submitSelfie() {
     if (!capturedBlob) return;
     if (capturedBlob.size > maxBytes) {
-      toast.error(`Files must be under ${maxMb} MB`);
+      toast.error(isBn ? `ফাইল ${maxMb} MB এর কম হতে হবে` : `Files must be under ${maxMb} MB`);
       return;
     }
     setUploading(true);
@@ -184,12 +193,17 @@ export function SelfieCaptureDialog({
       form.append("use_as_profile_photo", useAsProfile ? "true" : "false");
       form.append("file", capturedBlob, "selfie.jpg");
       await api("/api/rider/documents", { method: "POST", body: form });
-      toast.success(useAsProfile ? "Selfie uploaded & set as profile photo" : "Selfie uploaded for verification");
+      toast.success(
+        useAsProfile
+          ? tx("Selfie uploaded & set as profile photo", "সেলফি আপলোড হয়েছে ও প্রোফাইল ছবি হিসেবে সেট হয়েছে")
+          : tx("Selfie uploaded for verification", "যাচাইয়ের জন্য সেলফি আপলোড হয়েছে"),
+      );
       retake();
       onUploaded();
       onOpenChange(false);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not upload selfie");
+      const msg = e instanceof Error ? e.message : "Could not upload selfie";
+      toast.error(translateRiderError(msg, lang));
     } finally {
       setUploading(false);
     }
@@ -208,8 +222,13 @@ export function SelfieCaptureDialog({
     >
       <DialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-sm">
         <DialogHeader>
-          <DialogTitle>Clear Face Selfie</DialogTitle>
-          <DialogDescription>Centre your face in good lighting with no sunglasses or mask.</DialogDescription>
+          <DialogTitle>{tx("Clear Face Selfie", "মুখের স্পষ্ট সেলফি")}</DialogTitle>
+          <DialogDescription>
+            {tx(
+              "Centre your face in good lighting with no sunglasses or mask.",
+              "চশমা ও মাস্ক ছাড়া ভালো আলোতে আপনার মুখ মাঝখানে রাখুন।",
+            )}
+          </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">
@@ -220,7 +239,7 @@ export function SelfieCaptureDialog({
                 animate={{ opacity: 1, scale: 1 }}
                 transition={SPRING_UI}
                 src={previewUrl}
-                alt="Selfie preview"
+                alt={tx("Selfie preview", "সেলফি প্রিভিউ")}
                 className="size-full object-cover"
               />
             ) : cameraError ? (
@@ -243,10 +262,14 @@ export function SelfieCaptureDialog({
 
           <div className="flex items-center justify-between gap-3 rounded-xl border bg-muted/30 px-3.5 py-2.5">
             <div className="min-w-0">
-              <div className="text-xs font-semibold">Use this selfie as profile photo</div>
-              <div className="text-[11px] text-muted-foreground">No separate profile photo upload needed</div>
+              <div className="text-xs font-semibold">
+                {tx("Use this selfie as profile photo", "এই সেলফি প্রোফাইল ছবি হিসেবে ব্যবহার করুন")}
+              </div>
+              <div className="text-[11px] text-muted-foreground">
+                {tx("No separate profile photo upload needed", "আলাদা প্রোফাইল ছবি আপলোডের প্রয়োজন নেই")}
+              </div>
             </div>
-            <Switch checked={useAsProfile} onCheckedChange={setUseAsProfile} aria-label="Use selfie as profile photo" />
+            <Switch checked={useAsProfile} onCheckedChange={setUseAsProfile} aria-label={tx("Use selfie as profile photo", "প্রোফাইল ছবি হিসেবে ব্যবহার করুন")} />
           </div>
 
           <input
@@ -268,20 +291,20 @@ export function SelfieCaptureDialog({
             <>
               {cameraReady && (
                 <Button type="button" className="h-11 w-full" onClick={() => void captureFrame()}>
-                  <Camera /> Capture Selfie
+                  <Camera /> {tx("Capture Selfie", "সেলফি তুলুন")}
                 </Button>
               )}
               <Button type="button" variant={cameraReady ? "outline" : "default"} className="h-11 w-full" onClick={() => fileInputRef.current?.click()}>
-                <Upload /> {cameraReady ? "Or Choose Photo" : "Take / Choose Selfie"}
+                <Upload /> {cameraReady ? tx("Or Choose Photo", "অথবা ছবি বাছাই করুন") : tx("Take / Choose Selfie", "সেলফি তুলুন / বাছাই করুন")}
               </Button>
             </>
           ) : (
             <div className="flex w-full gap-2">
               <Button type="button" variant="outline" className="h-11 flex-1" disabled={uploading} onClick={retake}>
-                <RefreshCw /> Retake
+                <RefreshCw /> {tx("Retake", "আবার তুলুন")}
               </Button>
               <Button type="button" className="h-11 flex-1" disabled={uploading} onClick={() => void submitSelfie()}>
-                {uploading ? <Loader2 className="animate-spin" /> : <Check />} Submit Selfie
+                {uploading ? <Loader2 className="animate-spin" /> : <Check />} {tx("Submit Selfie", "সেলফি জমা দিন")}
               </Button>
             </div>
           )}

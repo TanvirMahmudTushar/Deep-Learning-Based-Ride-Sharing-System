@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ChevronsRight, Loader2, Power } from "lucide-react";
+import { useRiderLang } from "@/lib/rider-i18n";
 import { cn } from "@/lib/utils";
 
 const KNOB = 48; // px, matches size-12
@@ -75,6 +76,7 @@ export function AvailabilityToggle({
   const dragging = x !== null;
   const lookOnline = dragging ? x > travelMax() / 2 : shown;
   const knobStyle = { transform: `translateX(${dragging ? x : shown ? travelMax() : 0}px)` };
+  const { tx } = useRiderLang();
 
   return (
     <div
@@ -82,7 +84,11 @@ export function AvailabilityToggle({
       role="switch"
       aria-checked={online}
       aria-disabled={locked}
-      aria-label={online ? "You are online. Slide to go offline" : "You are offline. Slide to go online"}
+      aria-label={
+        online
+          ? tx("You are online. Slide to go offline", "আপনি অনলাইনে আছেন। অফলাইনে যেতে স্লাইড করুন")
+          : tx("You are offline. Slide to go online", "আপনি অফলাইনে আছেন। অনলাইনে যেতে স্লাইড করুন")
+      }
       tabIndex={locked ? -1 : 0}
       onKeyDown={(e) => {
         if (!locked && (e.key === "Enter" || e.key === " ")) {
@@ -107,13 +113,19 @@ export function AvailabilityToggle({
           lookOnline ? "pr-16 pl-5" : "pr-5 pl-16",
         )}
       >
-        <span className={cn("flex items-center gap-1 text-base font-semibold transition-colors duration-300", lookOnline ? "text-emerald-300" : "text-foreground")}>
-          {busy ? (target ? "Going online…" : "Going offline…") : lookOnline ? "You're online" : "You're offline"}
+        <span className={cn("flex items-center gap-1 truncate text-base font-semibold transition-colors duration-300", lookOnline ? "text-emerald-300" : "text-foreground")}>
+          {busy
+            ? target
+              ? tx("Going online…", "অনলাইন হচ্ছে…")
+              : tx("Going offline…", "অফলাইন হচ্ছে…")
+            : lookOnline
+              ? tx("You're online", "আপনি অনলাইনে আছেন")
+              : tx("You're offline", "আপনি অফলাইনে আছেন")}
         </span>
         <span className="flex items-center gap-1 truncate text-xs text-muted-foreground">
           {hint ?? (
             <>
-              {online ? "Slide to go offline" : "Slide to go online"}
+              {online ? tx("Slide to go offline", "অফলাইনে যেতে স্লাইড করুন") : tx("Slide to go online", "অনলাইনে যেতে স্লাইড করুন")}
               <ChevronsRight className={cn("size-3.5 animate-pulse", online && "rotate-180")} />
             </>
           )}

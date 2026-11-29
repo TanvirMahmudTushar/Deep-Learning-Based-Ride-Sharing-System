@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import useSWR from "swr";
 import { LottieSvg } from "lottie-react";
 import { Bell, BellOff, BellRing, KeyRound, LogOut } from "lucide-react";
+import { RiderLanguageToggle } from "@/components/rider/language-toggle";
 import { OPEN_PROFILE_EVENT, RiderProfile } from "@/components/rider/rider-profile";
 import { ChangePasswordForm } from "@/components/change-password-form";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -25,6 +26,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import logoAnimation from "@/assets/cholo-logo.json";
 import { fetcher } from "@/lib/api";
 import { useNotificationPermission } from "@/lib/notifications";
+import { useRiderFontScope, useRiderLang } from "@/lib/rider-i18n";
 import { useAuthFileUrl } from "@/lib/server";
 import type { RiderMe } from "@/lib/types";
 import { useRealtime } from "@/lib/realtime";
@@ -33,6 +35,16 @@ import { cn } from "@/lib/utils";
 import type { Profile, Role } from "@/lib/types";
 
 const PORTAL_NAME: Record<Role, string> = { user: "Passenger", rider: "Rider", admin: "Admin", support: "Support agent" };
+
+function RiderPortalBadge({ role, active }: { role: Role; active: boolean }) {
+  const { isBn } = useRiderLang();
+  const bn = active && isBn;
+  return (
+    <Badge variant="secondary" className="hidden sm:inline-flex">
+      {bn ? "রাইডার পোর্টাল" : `${PORTAL_NAME[role]} portal`}
+    </Badge>
+  );
+}
 
 export function Logo({ className }: { className?: string }) {
   return (
@@ -122,6 +134,8 @@ function UserMenu({ profile }: { profile: Profile }) {
 function RiderProfileButton({ profile }: { profile: Profile }) {
   const [open, setOpen] = useState(false);
   const [section, setSection] = useState<string | undefined>();
+  const { tx } = useRiderLang();
+  useRiderFontScope(true);
   const { data: riderMe } = useSWR<RiderMe>("/api/rider/me", fetcher);
   const avatarUrl = useAuthFileUrl(riderMe?.avatar_url ?? profile.avatar_url);
   useEffect(() => {
@@ -134,10 +148,11 @@ function RiderProfileButton({ profile }: { profile: Profile }) {
   }, []);
   return (
     <>
+      <RiderLanguageToggle />
       <Button
         variant="ghost"
         className="h-9 gap-2 px-2"
-        aria-label="Open profile"
+        aria-label={tx("Open profile", "প্রোফাইল খুলুন")}
         onClick={() => {
           setSection(undefined);
           setOpen(true);
@@ -154,26 +169,48 @@ function RiderProfileButton({ profile }: { profile: Profile }) {
   );
 }
 
-function LiveIndicator() {
+function LiveIndicator({ isRider }: { isRider?: boolean }) {
   const { connected } = useRealtime();
+  const { isBn } = useRiderLang();
+  const bn = !!isRider && isBn;
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <span className="hidden items-center gap-1.5 text-xs text-muted-foreground sm:inline-flex" role="status">
           <span className={cn("size-2 rounded-full", connected ? "bg-emerald-400" : "animate-pulse bg-amber-400")} />
-          {connected ? "Live" : "Reconnecting"}
+          {connected ? (bn ? "লাইভ" : "Live") : bn ? "পুনঃসংযোগ হচ্ছে" : "Reconnecting"}
         </span>
       </TooltipTrigger>
-      <TooltipContent>{connected ? "Real-time updates are on" : "Live connection lost; refreshing every few seconds"}</TooltipContent>
+      <TooltipContent>
+        {connected
+          ? bn
+            ? "রিয়েল-টাইম আপডেট চালু আছে"
+            : "Real-time updates are on"
+          : bn
+            ? "লাইভ সংযোগ বিচ্ছিন্ন; প্রতি কয়েক সেকেন্ডে রিফ্রেশ হচ্ছে"
+            : "Live connection lost; refreshing every few seconds"}
+      </TooltipContent>
     </Tooltip>
   );
 }
 
-function NotificationButton() {
+function NotificationButton({ isRider }: { isRider?: boolean }) {
   const { permission, request } = useNotificationPermission();
+  const { isBn } = useRiderLang();
+  const bn = !!isRider && isBn;
   if (permission === "unsupported") return null;
   const label =
-    permission === "granted" ? "Notifications are on" : permission === "denied" ? "Notifications are blocked in your browser settings" : "Turn on notifications";
+    permission === "granted"
+      ? bn
+        ? "নোটিফিকেশন চালু আছে"
+        : "Notifications are on"
+      : permission === "denied"
+        ? bn
+          ? "ব্রাউজার সেটিংসে নোটিফিকেশন বন্ধ রয়েছে"
+          : "Notifications are blocked in your browser settings"
+        : bn
+          ? "নোটিফিকেশন চালু করুন"
+          : "Turn on notifications";
   const Icon = permission === "granted" ? BellRing : permission === "denied" ? BellOff : Bell;
   return (
     <Tooltip>
@@ -248,23 +285,22 @@ export function PortalShell({
   }
 
   const { profile } = session;
+  const isRiderPortal = role === "rider" && profile.role === "rider";
   return (
     <div className="flex h-dvh flex-col">
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b bg-background/80 px-4 backdrop-blur print:hidden">
+      <header className="flex h-14 shrink-0 items-center gap-2 border-b bg-background/80 px-3 sm:gap-3 sm:px-4 backdrop-blur print:hidden">
         <Brand />
-        <Badge variant="secondary" className="hidden sm:inline-flex">
-          {PORTAL_NAME[role]} portal
-        </Badge>
+        <RiderPortalBadge role={role} active={isRiderPortal} />
         {nav && <PortalNav items={nav} />}
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
           {actions}
           {(role !== "support" || profile.approval_status === "approved") && (
             <>
-              <LiveIndicator />
-              <NotificationButton />
+              <LiveIndicator isRider={isRiderPortal} />
+              <NotificationButton isRider={isRiderPortal} />
             </>
           )}
-          {role === "rider" && profile.role === "rider" ? <RiderProfileButton profile={profile} /> : <UserMenu profile={profile} />}
+          {isRiderPortal ? <RiderProfileButton profile={profile} /> : <UserMenu profile={profile} />}
         </div>
       </header>
       {profile.role === role ? (

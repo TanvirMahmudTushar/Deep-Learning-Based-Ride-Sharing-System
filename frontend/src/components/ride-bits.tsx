@@ -25,11 +25,11 @@ export function CountBadge({ n }: { n: number | undefined }) {
 }
 
 /** Vehicle chip: colored dot carries identity, the text label is always present. */
-export function VehicleTag({ type, className }: { type: VehicleType; className?: string }) {
+export function VehicleTag({ type, label, className }: { type: VehicleType; label?: string; className?: string }) {
   return (
     <span className={cn("inline-flex items-center gap-1.5 text-sm", className)}>
       <span className="size-2 rounded-full" style={{ background: VEHICLE_COLOR[type] }} aria-hidden />
-      {VEHICLE_LABEL[type]}
+      {label ?? VEHICLE_LABEL[type]}
     </span>
   );
 }
@@ -50,8 +50,8 @@ export function TripStatusBadge({ status, label }: { status: TripStatus; label?:
   );
 }
 
-export function RatingText({ rating, count }: { rating: number | null; count?: number }) {
-  if (rating == null) return <span className="text-muted-foreground">New</span>;
+export function RatingText({ rating, count, newLabel = "New" }: { rating: number | null; count?: number; newLabel?: string }) {
+  if (rating == null) return <span className="text-muted-foreground">{newLabel}</span>;
   return (
     <span className="inline-flex items-center gap-1">
       <Star className="size-3.5 fill-amber-300 text-amber-300" aria-hidden />

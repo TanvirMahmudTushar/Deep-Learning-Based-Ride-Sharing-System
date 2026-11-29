@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { formatPlate, parsePlate, toAsciiDigits, useBrtaSpecs, type BrtaRegion } from "@/lib/brta";
+import { useRiderLang } from "@/lib/rider-i18n";
 import { cn } from "@/lib/utils";
 import type { VehicleType } from "@/lib/types";
 
@@ -52,6 +53,7 @@ export function PlateNumberInput({
 }) {
   const inputId = useId();
   const numberInputRef = useRef<HTMLInputElement>(null);
+  const { tx } = useRiderLang();
   const { regions, classCodesByVehicle } = useBrtaSpecs();
   const parsed = useMemo(
     () => parsePlate(value || "", vehicleType, regions, classCodesByVehicle),
@@ -149,10 +151,15 @@ export function PlateNumberInput({
   const needsValidation = required || hasAnyInput;
   const fieldErrors: string[] = [];
   if (needsValidation) {
-    if (!currentRegion) fieldErrors.push("Select a BRTA region.");
-    if (!currentClass) fieldErrors.push("Select a vehicle class.");
+    if (!currentRegion) fieldErrors.push(tx("Select a BRTA region.", "BRTA অঞ্চল নির্বাচন করুন।"));
+    if (!currentClass) fieldErrors.push(tx("Select a vehicle class.", "গাড়ির শ্রেণি নির্বাচন করুন।"));
     if (digits.length !== 6) {
-      fieldErrors.push("Enter all 6 plate digits (e.g. 12-3456; Bengali digits ০-৯ are supported).");
+      fieldErrors.push(
+        tx(
+          "Enter all 6 plate digits (e.g. 12-3456; Bengali digits ০-৯ are supported).",
+          "প্লেটের ৬টি সংখ্যা লিখুন (যেমন 12-3456 বা ১২-৩৪৫৬)।",
+        ),
+      );
     }
   }
   const validationMessage = fieldErrors[0] ?? "";
@@ -180,7 +187,7 @@ export function PlateNumberInput({
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
         {/* Dropdown 1: Region */}
         <div className="space-y-1.5 sm:col-span-5">
-          <Label className="text-xs text-muted-foreground">Region</Label>
+          <Label className="text-xs text-muted-foreground">{tx("Region", "অঞ্চল")}</Label>
           <Button
             type="button"
             variant="outline"
@@ -192,7 +199,7 @@ export function PlateNumberInput({
             )}
           >
             <span className={cn("truncate text-xs sm:text-sm", !currentRegion && "text-muted-foreground")}>
-              {currentRegion ? `${currentRegion.code} (${currentRegion.bengali})` : "Select region"}
+              {currentRegion ? `${currentRegion.code} (${currentRegion.bengali})` : tx("Select region", "অঞ্চল নির্বাচন করুন")}
             </span>
             <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
           </Button>
@@ -200,16 +207,16 @@ export function PlateNumberInput({
 
         {/* Dropdown 2: Vehicle Class Code */}
         <div className="space-y-1.5 sm:col-span-3">
-          <Label className="text-xs text-muted-foreground">Class</Label>
+          <Label className="text-xs text-muted-foreground">{tx("Class", "শ্রেণি")}</Label>
           <Select value={classCode || BLANK_CLASS} onValueChange={handleClassSelect}>
             <SelectTrigger
               aria-invalid={showFieldError && !currentClass}
               className={cn("h-10 w-full", showFieldError && !currentClass && "border-destructive")}
             >
-              <SelectValue placeholder="Select..." />
+              <SelectValue placeholder={tx("Select...", "নির্বাচন...")} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={BLANK_CLASS}>Select...</SelectItem>
+              <SelectItem value={BLANK_CLASS}>{tx("Select...", "নির্বাচন...")}</SelectItem>
               {availableClasses.map((c) => (
                 <SelectItem key={c.code} value={c.code}>
                   {c.code} ({c.bengali})
@@ -222,7 +229,7 @@ export function PlateNumberInput({
         {/* Textfield 3: Six-digit number with auto-inserted hyphen */}
         <div className="space-y-1.5 sm:col-span-4">
           <Label htmlFor={`${inputId}-plate-num`} className="text-xs text-muted-foreground">
-            Plate Number
+            {tx("Plate Number", "প্লেট নম্বর")}
           </Label>
           <Input
             ref={numberInputRef}
@@ -299,7 +306,10 @@ export function PlateNumberInput({
       </div>
       {!previewReady && (
         <p className="text-center text-xs text-muted-foreground">
-          Select the region and class, then enter the plate number to preview it here.
+          {tx(
+            "Select the region and class, then enter the plate number to preview it here.",
+            "অঞ্চল ও শ্রেণি নির্বাচন করে প্লেট নম্বর লিখলে এখানে প্রিভিউ দেখাবে।",
+          )}
         </p>
       )}
 
@@ -307,7 +317,7 @@ export function PlateNumberInput({
       <Dialog open={selectorOpen} onOpenChange={setSelectorOpen}>
         <DialogContent className="max-w-md p-0">
           <DialogHeader className="p-4 pb-2">
-            <DialogTitle className="text-base">Select BRTA Region</DialogTitle>
+            <DialogTitle className="text-base">{tx("Select BRTA Region", "BRTA অঞ্চল নির্বাচন করুন")}</DialogTitle>
           </DialogHeader>
 
           <div className="p-4 pt-0">
@@ -316,7 +326,7 @@ export function PlateNumberInput({
               <Input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search region (e.g. Dhaka, ঢাকা)..."
+                placeholder={tx("Search region (e.g. Dhaka, ঢাকা)...", "অঞ্চল খুঁজুন (যেমন Dhaka, ঢাকা)...")}
                 className="h-10 pr-9 pl-9 text-sm"
                 autoFocus
               />
@@ -340,12 +350,12 @@ export function PlateNumberInput({
                   !region && "bg-primary/10 font-semibold text-primary",
                 )}
               >
-                Select region
+                {tx("Select region", "অঞ্চল নির্বাচন করুন")}
                 {!region && <Check className="size-4 text-primary" />}
               </button>
               {filteredRegions.length === 0 ? (
                 <div className="p-4 text-center text-xs text-muted-foreground">
-                  No matching region found.
+                  {tx("No matching region found.", "কোনো মিল পাওয়া যায়নি।")}
                 </div>
               ) : (
                 filteredRegions.map((r) => {

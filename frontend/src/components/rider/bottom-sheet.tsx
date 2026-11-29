@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, type ReactNode } from "react";
+import { useRiderLang } from "@/lib/rider-i18n";
 import { cn } from "@/lib/utils";
 
 /** Height (px) of the strip that stays visible when the sheet is slid down. */
@@ -32,6 +33,7 @@ export function BottomSheet({
   const sheet = useRef<HTMLElement>(null);
   const drag = useRef<{ startY: number; base: number; max: number; lastY: number; lastT: number; v: number; moved: boolean } | null>(null);
   const [offset, setOffset] = useState<number | null>(null); // live px offset while dragging
+  const { tx } = useRiderLang();
 
   function maxOffset() {
     return Math.max(0, (sheet.current?.offsetHeight ?? 0) - PEEK);
@@ -91,7 +93,7 @@ export function BottomSheet({
       <div
         role="button"
         tabIndex={0}
-        aria-label={expanded ? "Slide panel down to see the map" : "Slide panel up"}
+        aria-label={expanded ? tx("Slide panel down to see the map", "ম্যাপ দেখতে প্যানেল নিচে নামান") : tx("Slide panel up", "প্যানেল উপরে তুলুন")}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}

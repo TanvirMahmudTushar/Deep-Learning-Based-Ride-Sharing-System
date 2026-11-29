@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { api, fetcher } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { riderDateTime, riderDocHint, riderDocLabel, riderDocStatusLabel, translateRiderError, useRiderLang } from "@/lib/rider-i18n";
 import { fetchFileUrl, useServerHealth } from "@/lib/server";
 import { cn } from "@/lib/utils";
 import type { DocumentType, DocumentsOverview, RiderDocument } from "@/lib/types";
@@ -59,11 +59,14 @@ export function UploadButton({
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const { data: health } = useServerHealth();
+  const { lang, isBn, tx } = useRiderLang();
 
   async function upload(file: File) {
     const limit = (health?.max_upload_mb ?? 5) * 1024 * 1024;
     if (file.size > limit) {
-      toast.error(`Files must be under ${health?.max_upload_mb ?? 5} MB`);
+      toast.error(
+        isBn ? `ফাইলের আকার ${health?.max_upload_mb ?? 5} MB এর কম হতে হবে` : `Files must be under ${health?.max_upload_mb ?? 5} MB`,
+      );
       return;
     }
     const form = new FormData();
@@ -75,10 +78,11 @@ export function UploadButton({
     setBusy(true);
     try {
       await api(endpoint, { method: "POST", body: form });
-      toast.success("Uploaded. An admin will review it shortly.");
+      toast.success(tx("Uploaded. An admin will review it shortly.", "আপলোড হয়েছে। শীঘ্রই অ্যাডমিন পর্যালোচনা করবেন।"));
       onUploaded();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Upload failed");
+      const msg = e instanceof Error ? e.message : "Upload failed";
+      toast.error(translateRiderError(msg, lang));
     } finally {
       setBusy(false);
       if (input.current) input.current.value = "";
@@ -95,7 +99,7 @@ export function UploadButton({
         onChange={(e) => e.target.files?.[0] && void upload(e.target.files[0])}
       />
       <Button size="sm" variant={replacing ? "outline" : "default"} disabled={busy} onClick={() => input.current?.click()}>
-        {busy ? <Loader2 className="animate-spin" /> : <FileUp />} {label ?? (replacing ? "Replace" : "Upload")}
+        {busy ? <Loader2 className="animate-spin" /> : <FileUp />} {label ?? (replacing ? tx("Replace", "বদলান") : tx("Upload", "আপলোড"))}
       </Button>
     </>
   );
@@ -106,6 +110,7 @@ export function DocumentsPanel() {
   const { mutate: globalMutate } = useSWRConfig();
   const [selfieOpen, setSelfieOpen] = useState(false);
   const [useAsProfile, setUseAsProfile] = useState(true);
+  const { lang, tx } = useRiderLang();
   if (!data) return null;
 
   const refreshAll = () => {
@@ -116,52 +121,64 @@ export function DocumentsPanel() {
   return (
     <div className="space-y-3">
       <p className="text-xs text-muted-foreground">
-        Optional for demo: licence, insurance, registration &amp; face selfie (JPG, PNG, WebP or PDF, up to the size limit shown when you upload).
+        {tx(
+          "Optional for demo: licence, insurance, registration & face selfie (JPG, PNG, WebP or PDF, up to the size limit shown when you upload).",
+          "ডেমোর জন্য ঐচ্ছিক: লাইসেন্স, বীমা, রেজিস্ট্রেশন ও মুখের সেলফি (JPG, PNG, WebP বা PDF)।",
+        )}
       </p>
       {data.required.map(({ doc_type, label, document: doc }) => {
         const st = doc ? STATUS[doc.status] : null;
         const isPhoto = doc_type === "photo";
+        const displayLabel = riderDocLabel(doc_type, label, lang);
         return (
           <div key={doc_type} className={cn("space-y-2 rounded-xl border p-3", doc?.status === "rejected" && "border-red-400/40")}>
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <div className="text-sm font-medium">{label}</div>
-                <div className="text-xs text-muted-foreground">{HINT[doc_type]}</div>
+                <div className="text-sm font-medium">{displayLabel}</div>
+                <div className="text-xs text-muted-foreground">{riderDocHint(doc_type, lang, HINT[doc_type])}</div>
               </div>
               {st ? (
                 <Badge variant="outline" className={cn("shrink-0 whitespace-nowrap", st.className)}>
-                  <st.icon className="size-3" /> {st.label}
+                  <st.icon className="size-3" /> {riderDocStatusLabel(doc!.status, lang)}
                 </Badge>
               ) : (
                 <Badge variant="outline" className="shrink-0 whitespace-nowrap text-muted-foreground">
-                  Not added
+                  {tx("Not added", "যোগ করা হয়নি")}
                 </Badge>
               )}
             </div>
             {isPhoto && (
               <div className="flex items-center justify-between gap-2 rounded-xl border bg-background/60 px-3 py-2">
-                <span className="text-xs text-muted-foreground">Use selfie/photo as my profile photo</span>
-                <Switch checked={useAsProfile} onCheckedChange={setUseAsProfile} aria-label="Use as profile photo" />
+                <span className="text-xs text-muted-foreground">
+                  {tx("Use selfie/photo as my profile photo", "সেলফি/ছবিটি প্রোফাইল ছবি হিসেবে ব্যবহার করুন")}
+                </span>
+                <Switch checked={useAsProfile} onCheckedChange={setUseAsProfile} aria-label={tx("Use as profile photo", "প্রোফাইল ছবি হিসেবে ব্যবহার করুন")} />
               </div>
             )}
-            {doc?.status === "rejected" && doc.review_note && <p className="text-xs text-red-200">Reason: {doc.review_note}</p>}
+            {doc?.status === "rejected" && doc.review_note && (
+              <p className="text-xs text-red-200">
+                {tx("Reason:", "কারণ:")} {doc.review_note}
+              </p>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="min-w-0 truncate text-xs text-muted-foreground">{doc ? `${doc.original_name} · ${formatDateTime(doc.uploaded_at)}` : "Not uploaded"}</span>
+              <span className="min-w-0 truncate text-xs text-muted-foreground">
+                {doc ? `${doc.original_name} · ${riderDateTime(doc.uploaded_at, lang)}` : tx("Not uploaded", "আপলোড হয়নি")}
+              </span>
               <div className="flex shrink-0 gap-1.5">
                 {doc && (
-                  <Button size="sm" variant="ghost" onClick={() => void openDocument(doc)} aria-label={`View ${label}`}>
+                  <Button size="sm" variant="ghost" onClick={() => void openDocument(doc)} aria-label={`${tx("View", "দেখুন")} ${displayLabel}`}>
                     <Eye />
                   </Button>
                 )}
                 {isPhoto && (
                   <Button size="sm" variant="default" onClick={() => setSelfieOpen(true)}>
-                    <Camera /> Take Selfie
+                    <Camera /> {tx("Take Selfie", "সেলফি তুলুন")}
                   </Button>
                 )}
                 <UploadButton
                   docType={doc_type}
                   replacing={!!doc || isPhoto}
-                  label={doc?.status === "approved" ? "Renew" : undefined}
+                  label={doc?.status === "approved" ? tx("Renew", "নবায়ন") : undefined}
                   useAsProfilePhoto={isPhoto && useAsProfile}
                   onUploaded={refreshAll}
                 />

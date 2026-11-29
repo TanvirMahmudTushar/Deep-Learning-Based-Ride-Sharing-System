@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api";
+import { translateRiderError, useRiderLang } from "@/lib/rider-i18n";
 import { updateSessionProfile, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import type { RiderMe } from "@/lib/types";
@@ -22,6 +23,7 @@ export function EditPersonalDetailsScreen({
   onSaved: () => Promise<void> | void;
 }) {
   const session = useSession();
+  const { lang, tx } = useRiderLang();
   const [closing, setClosing] = useState(false);
   const [email, setEmail] = useState(me.email);
   const [phone, setPhone] = useState(me.phone);
@@ -39,7 +41,7 @@ export function EditPersonalDetailsScreen({
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (emailChanged && !currentPassword) {
-      const msg = "Current password is required to change your email";
+      const msg = tx("Current password is required to change your email", "ইমেইল পরিবর্তনের জন্য বর্তমান পাসওয়ার্ড প্রয়োজন");
       setError(msg);
       toast.error(msg);
       return;
@@ -64,11 +66,12 @@ export function EditPersonalDetailsScreen({
           avatar_url: updated.avatar_url ?? session.profile.avatar_url,
         });
       }
-      toast.success("Personal details updated");
+      toast.success(tx("Personal details updated", "ব্যক্তিগত তথ্য হালনাগাদ হয়েছে"));
       await onSaved();
       close();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Failed to update personal details";
+      const raw = err instanceof Error ? err.message : "Failed to update personal details";
+      const msg = translateRiderError(raw, lang);
       setError(msg);
       toast.error(msg);
     } finally {
@@ -80,17 +83,17 @@ export function EditPersonalDetailsScreen({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Edit personal details"
+      aria-label={tx("Edit personal details", "ব্যক্তিগত তথ্য সম্পাদনা")}
       className={cn(
         "fixed inset-0 z-[3010] flex flex-col overflow-hidden bg-background",
         closing ? "subpage-wipe-out" : "subpage-wipe-in",
       )}
     >
       <header className="flex h-14 shrink-0 items-center gap-2 border-b px-2">
-        <Button variant="ghost" size="icon" onClick={close} aria-label="Back">
+        <Button variant="ghost" size="icon" onClick={close} aria-label={tx("Back", "পেছনে")}>
           <ChevronLeft />
         </Button>
-        <h1 className="text-base font-semibold">Edit Personal Details</h1>
+        <h1 className="text-base font-semibold">{tx("Edit Personal Details", "ব্যক্তিগত তথ্য সম্পাদনা")}</h1>
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-4 pb-8">
@@ -104,24 +107,30 @@ export function EditPersonalDetailsScreen({
             {/* Non-editable License */}
             <div className="space-y-1.5">
               <Label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <IdCard className="size-3.5" /> Driving Licence Number (Cannot be changed)
+                <IdCard className="size-3.5" />{" "}
+                {tx("Driving Licence Number (Cannot be changed)", "ড্রাইভিং লাইসেন্স নম্বর (পরিবর্তনযোগ্য নয়)")}
               </Label>
               <Input value={me.license_no} disabled className="cursor-not-allowed bg-muted/60 opacity-80" />
               <p className="text-xs text-muted-foreground">
-                Your licence is verified with official records and cannot be modified. Contact support if details changed.
+                {tx(
+                  "Your licence is verified with official records and cannot be modified. Contact support if details changed.",
+                  "আপনার লাইসেন্স সরকারি নথির সাথে যাচাইকৃত এবং পরিবর্তনযোগ্য নয়। তথ্য বদলালে সাপোর্টে যোগাযোগ করুন।",
+                )}
               </p>
             </div>
 
             {/* Non-editable Full Name */}
             <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">Full Name (From verified ID)</Label>
+              <Label className="text-xs text-muted-foreground">
+                {tx("Full Name (From verified ID)", "পূর্ণ নাম (যাচাইকৃত আইডি অনুযায়ী)")}
+              </Label>
               <Input value={me.full_name} disabled className="cursor-not-allowed bg-muted/60 opacity-80" />
             </div>
 
             {/* Editable Phone */}
             <div className="space-y-1.5">
               <Label htmlFor="rider-phone" className="flex items-center gap-1.5">
-                <Phone className="size-3.5 text-muted-foreground" /> Phone Number
+                <Phone className="size-3.5 text-muted-foreground" /> {tx("Phone Number", "ফোন নম্বর")}
               </Label>
               <Input
                 id="rider-phone"
@@ -136,7 +145,7 @@ export function EditPersonalDetailsScreen({
             {/* Editable Email */}
             <div className="space-y-1.5">
               <Label htmlFor="rider-email" className="flex items-center gap-1.5">
-                <Mail className="size-3.5 text-muted-foreground" /> Email Address
+                <Mail className="size-3.5 text-muted-foreground" /> {tx("Email Address", "ইমেইল ঠিকানা")}
               </Label>
               <Input
                 id="rider-email"
@@ -152,25 +161,28 @@ export function EditPersonalDetailsScreen({
             {emailChanged && (
               <div className="space-y-1.5 rounded-lg border border-amber-400/30 bg-amber-400/5 p-3">
                 <Label htmlFor="current-pw" className="flex items-center gap-1.5 text-amber-200">
-                  <KeyRound className="size-3.5" /> Confirm Current Password
+                  <KeyRound className="size-3.5" /> {tx("Confirm Current Password", "বর্তমান পাসওয়ার্ড নিশ্চিত করুন")}
                 </Label>
                 <Input
                   id="current-pw"
                   type="password"
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
-                  placeholder="Enter current password to change email"
+                  placeholder={tx("Enter current password to change email", "ইমেইল বদলাতে বর্তমান পাসওয়ার্ড দিন")}
                   required
                 />
                 <p className="text-xs text-muted-foreground">
-                  Since your email is used for sign-in, verifying your password is required.
+                  {tx(
+                    "Since your email is used for sign-in, verifying your password is required.",
+                    "সাইন-ইনের জন্য ইমেইল ব্যবহৃত হওয়ায় পাসওয়ার্ড যাচাই প্রয়োজন।",
+                  )}
                 </p>
               </div>
             )}
           </div>
 
           <Button type="submit" disabled={saving} className="w-full">
-            {saving ? <Loader2 className="animate-spin" /> : <Save className="size-4" />} Save Changes
+            {saving ? <Loader2 className="animate-spin" /> : <Save className="size-4" />} {tx("Save Changes", "পরিবর্তন সংরক্ষণ করুন")}
           </Button>
         </form>
       </div>

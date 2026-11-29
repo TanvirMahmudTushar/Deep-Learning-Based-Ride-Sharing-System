@@ -11,6 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { SPRING_UI } from "@/components/ui/motion";
 import { fetcher } from "@/lib/api";
 import { useLiveInterval } from "@/lib/realtime";
+import { useRiderLang } from "@/lib/rider-i18n";
 import { clearSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import type { RiderMe } from "@/lib/types";
@@ -23,14 +24,15 @@ const VerificationStatusCard = lazy(() =>
 
 type Step = "vehicle" | "documents" | "status";
 
-const STEPS: { key: Step; label: string; icon: typeof Car }[] = [
-  { key: "vehicle", label: "Vehicle", icon: Car },
-  { key: "documents", label: "Documents", icon: FileText },
-  { key: "status", label: "Verification", icon: ShieldCheck },
+const STEPS: { key: Step; label: string; bn: string; icon: typeof Car }[] = [
+  { key: "vehicle", label: "Vehicle", bn: "গাড়ি", icon: Car },
+  { key: "documents", label: "Documents", bn: "ডকুমেন্টস", icon: FileText },
+  { key: "status", label: "Verification", bn: "যাচাই", icon: ShieldCheck },
 ];
 
 function OnboardingContent() {
   const router = useRouter();
+  const { isBn, tx } = useRiderLang();
   const interval = useLiveInterval(5000, 30000);
   const { data: me, mutate } = useSWR<RiderMe>("/api/rider/me", fetcher, { refreshInterval: interval });
   const [step, setStep] = useState<Step | null>(null);
@@ -58,7 +60,7 @@ function OnboardingContent() {
         <div className="flex items-center justify-between gap-2">
           {hasVehicle ? (
             <Button type="button" variant="ghost" size="sm" onClick={() => router.push("/rider")}>
-              <ArrowLeft className="size-4" /> Back to Rider Portal
+              <ArrowLeft className="size-4" /> {tx("Back to Rider Portal", "রাইডার পোর্টালে ফিরুন")}
             </Button>
           ) : (
             <Button
@@ -70,10 +72,10 @@ function OnboardingContent() {
                 router.replace("/login");
               }}
             >
-              <LogOut className="size-4" /> Sign out
+              <LogOut className="size-4" /> {tx("Sign out", "সাইন আউট")}
             </Button>
           )}
-          <span className="text-xs font-medium text-muted-foreground">Rider Onboarding</span>
+          <span className="text-xs font-medium text-muted-foreground">{tx("Rider Onboarding", "রাইডার অনবোর্ডিং")}</span>
         </div>
 
         {/* Spring-animated step bar */}
@@ -101,7 +103,7 @@ function OnboardingContent() {
                   />
                 )}
                 <Icon className="relative z-10 size-3.5 shrink-0" />
-                <span className="relative z-10 truncate">{s.label}</span>
+                <span className="relative z-10 truncate">{isBn ? s.bn : s.label}</span>
               </button>
             );
           })}
@@ -112,17 +114,23 @@ function OnboardingContent() {
             <CardHeader>
               <CardTitle className="text-lg">
                 {activeStep === "vehicle"
-                  ? "Vehicle & Licence Details"
+                  ? tx("Vehicle & Licence Details", "গাড়ি ও লাইসেন্সের তথ্য")
                   : activeStep === "documents"
-                    ? "Upload Documents (Optional)"
-                    : "Verification Status"}
+                    ? tx("Upload Documents (Optional)", "ডকুমেন্ট আপলোড (ঐচ্ছিক)")
+                    : tx("Verification Status", "যাচাইয়ের অবস্থা")}
               </CardTitle>
               <CardDescription>
                 {activeStep === "vehicle"
-                  ? "Choose your vehicle type and enter registration details."
+                  ? tx("Choose your vehicle type and enter registration details.", "আপনার গাড়ির ধরন নির্বাচন করুন এবং নিবন্ধনের তথ্য দিন।")
                   : activeStep === "documents"
-                    ? "Optional for demo: add your driving licence, insurance, registration, or face selfie without blocking verification."
-                    : "Track your verification progress. The rider app unlocks once an admin verifies you."}
+                    ? tx(
+                        "Optional for demo: add your driving licence, insurance, registration, or face selfie without blocking verification.",
+                        "ডেমোর জন্য ঐচ্ছিক: যাচাইয়ে বাধা ছাড়াই ড্রাইভিং লাইসেন্স, বীমা, রেজিস্ট্রেশন বা মুখের সেলফি যোগ করুন।",
+                      )
+                    : tx(
+                        "Track your verification progress. The rider app unlocks once an admin verifies you.",
+                        "আপনার যাচাইয়ের অগ্রগতি দেখুন। অ্যাডমিন যাচাই করলে রাইডার অ্যাপ চালু হবে।",
+                      )}
               </CardDescription>
             </CardHeader>
             <CardContent>
