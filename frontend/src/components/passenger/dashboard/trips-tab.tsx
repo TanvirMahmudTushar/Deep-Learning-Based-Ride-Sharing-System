@@ -64,6 +64,7 @@ export function TripsTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }) {
 
       <Card className="py-0">
         <Table>
+          <caption className="sr-only">Your trips. Select a row to see its details.</caption>
           <TableHeader>
             <TableRow>
               <TableHead>Date</TableHead>
