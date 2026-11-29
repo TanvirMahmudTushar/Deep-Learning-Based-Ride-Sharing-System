@@ -29,7 +29,7 @@ export function ReviewsTab({ onOpenTrip }: { onOpenTrip: (id: string) => void })
 
   if (!reviews) {
     return (
-      <div className="space-y-2">
+      <div className="space-y-2" aria-busy="true">
         {[0, 1, 2].map((i) => (
           <Skeleton key={i} className="h-24" />
         ))}
