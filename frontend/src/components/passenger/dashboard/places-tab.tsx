@@ -18,6 +18,8 @@ import { plural } from "@/lib/format";
 import { setPrefill } from "@/lib/prefill";
 import type { SavedPlace, Zone } from "@/lib/types";
 
+const MAX_LABEL_LENGTH = 40;
+
 /** Pin coordinates to four decimals (~11 m), enough to tell two pins apart. */
 function formatPoint(p: { lat: number; lng: number }) {
   return `${p.lat.toFixed(4)}, ${p.lng.toFixed(4)}`;
@@ -86,7 +88,7 @@ export function PlacesTab() {
             <form onSubmit={add} className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="place-label">Name</Label>
-                <Input id="place-label" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={40} required placeholder="Home, Work, Mum's house…" />
+                <Input id="place-label" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={MAX_LABEL_LENGTH} required placeholder="Home, Work, Mum's house…" />
                 <div className="flex flex-wrap gap-2">
                   {QUICK_PLACE_LABELS.map((q) => (
                     <Button key={q.label} type="button" size="xs" variant="outline" aria-pressed={label === q.label} onClick={() => setLabel(q.label)}>
