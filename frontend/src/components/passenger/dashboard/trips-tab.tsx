@@ -39,6 +39,7 @@ export function TripsTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }) {
       a.click();
       // Revoking synchronously can cancel the download in some browsers.
       setTimeout(() => URL.revokeObjectURL(url), 0);
+      toast.success("Your trips are downloading");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not download your trips");
     } finally {
