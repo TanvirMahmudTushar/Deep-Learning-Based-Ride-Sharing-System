@@ -17,9 +17,11 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { Profile } from "@/lib/types";
 
+type DashboardTab = "overview" | "trips" | "reviews" | "riders" | "places" | "account";
+
 /** Passenger home: overview, trips, reviews, riders, saved places and account in one tabbed view. */
 function PassengerDashboard({ profile }: { profile: Profile }) {
-  const [tab, setTab] = useState("overview");
+  const [tab, setTab] = useState<DashboardTab>("overview");
   const [openTrip, setOpenTrip] = useState<string | null>(null);
   const { mutate } = useSWRConfig();
 
@@ -28,7 +30,7 @@ function PassengerDashboard({ profile }: { profile: Profile }) {
 
   return (
     <main className="min-h-0 flex-1 overflow-y-auto">
-      <Tabs value={tab} onValueChange={setTab} className="mx-auto w-full max-w-7xl gap-4 p-4 sm:p-6">
+      <Tabs value={tab} onValueChange={(value) => setTab(value as DashboardTab)} className="mx-auto w-full max-w-7xl gap-4 p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-xl font-semibold tracking-tight">Hi, {profile.full_name.split(" ")[0]}</h1>
