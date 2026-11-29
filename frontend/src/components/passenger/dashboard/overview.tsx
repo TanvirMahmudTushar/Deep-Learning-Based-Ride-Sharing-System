@@ -140,14 +140,14 @@ export function OverviewTab({ onOpenTrip, onViewAll }: { onOpenTrip: (id: string
           </CardHeader>
           <CardContent className="space-y-4">
             {VEHICLE_ORDER.map((vt) => {
-              const n = s.by_vehicle[vt];
-              const pct = Math.round((n / vehicleTotal) * 100);
+              const count = s.by_vehicle[vt] ?? 0;
+              const pct = Math.round((count / vehicleTotal) * 100);
               return (
                 <div key={vt} className="space-y-1.5">
                   <div className="flex items-center justify-between text-sm">
                     <VehicleTag type={vt} />
                     <span className="tabular-nums text-muted-foreground">
-                      {n} · {pct}%
+                      {count} · {pct}%
                     </span>
                   </div>
                   <div className="h-2 rounded-full bg-muted" aria-hidden>
