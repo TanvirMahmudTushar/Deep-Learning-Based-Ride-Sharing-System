@@ -829,7 +829,7 @@ def alerts(db: DB, staff: Staff, status_filter: str | None = None):
         )
     )
     escalation_first = case((active_escalation, 0), else_=1)
-    sos_first = case((and_(SafetyAlert.alert_type == "sos", SafetyAlert.status == "open"), 0), else_=1)
+    sos_first = case((and_(SafetyAlert.alert_type.in_(("sos", "rider_sos")), SafetyAlert.status == "open"), 0), else_=1)
     q = select(SafetyAlert).order_by(escalation_first, sos_first, SafetyAlert.created_at.desc()).limit(100)
     if status_filter:
         requested_status = "closed" if status_filter == "resolved" else status_filter

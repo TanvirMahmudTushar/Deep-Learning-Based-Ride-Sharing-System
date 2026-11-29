@@ -159,6 +159,7 @@ class Trip(Base):
     vehicle: Mapped[Vehicle | None] = relationship()
     pickup_zone: Mapped[Zone | None] = relationship()
     rating: Mapped["Rating | None"] = relationship(back_populates="trip", uselist=False)
+    passenger_rating: Mapped["PassengerRating | None"] = relationship(back_populates="trip", uselist=False)
     payment: Mapped["Payment | None"] = relationship(back_populates="trip", uselist=False)
 
     @property
@@ -230,6 +231,21 @@ class Rating(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     trip: Mapped[Trip] = relationship(back_populates="rating")
+
+
+class PassengerRating(Base):
+    __tablename__ = "passenger_ratings"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    trip_id: Mapped[str] = mapped_column(ForeignKey("trips.id"), unique=True)
+    rider_id: Mapped[str] = mapped_column(ForeignKey("riders.id"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id"), index=True)
+    stars: Mapped[int] = mapped_column(Integer)
+    tags_json: Mapped[str] = mapped_column(Text, default="[]")
+    comment: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    trip: Mapped[Trip] = relationship(back_populates="passenger_rating")
 
 
 class MatchScore(Base):

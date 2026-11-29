@@ -12,6 +12,7 @@ import { BottomSheet } from "@/components/rider/bottom-sheet";
 import { AvailabilityToggle } from "@/components/rider/availability-toggle";
 import { DemandHintsCard, demandCircleColor } from "@/components/rider/demand-hints-card";
 import { OPEN_PROFILE_EVENT } from "@/components/rider/rider-profile";
+import { RatePassengerCard } from "@/components/rider/rate-passenger-card";
 import { ActiveTripCard, CollectCard, OfferCard, run } from "@/components/rider/trip-cards";
 import { Stat, VehicleIcon, VehicleTag } from "@/components/ride-bits";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -95,6 +96,23 @@ function RiderPortal() {
     refreshInterval: interval,
   });
   const { data: toCollect, mutate: refreshCollect } = useSWR<Trip | null>("/api/rider/pending-payment", fetcher);
+
+  const [ratePromptTrip, setRatePromptTrip] = useState<Trip | null>(null);
+  const lastOngoingRef = useRef<Trip | null>(null);
+
+  useEffect(() => {
+    if (active && active.status === "ongoing") {
+      lastOngoingRef.current = active;
+      return;
+    }
+    if (!active && lastOngoingRef.current) {
+      const completed = lastOngoingRef.current;
+      lastOngoingRef.current = null;
+      if (!completed.passenger_rated_stars) {
+        setRatePromptTrip(completed);
+      }
+    }
+  }, [active]);
 
   // ---- device GPS -------------------------------------------------------------------------
   const verified = me?.status === "verified";
@@ -456,6 +474,9 @@ function RiderPortal() {
                 </div>
 
                 {toCollect && <CollectCard trip={toCollect} onDone={refreshAll} />}
+                {ratePromptTrip && !active && (
+                  <RatePassengerCard trip={ratePromptTrip} onDone={() => setRatePromptTrip(null)} />
+                )}
                 {active && <ActiveTripCard trip={active} position={position} canAutoDrive={!!health?.simulator} onChanged={refreshAll} />}
                 {!active && !offer && me.is_online && (
                   <div className="flex items-center gap-3 rounded-xl border border-dashed p-4 text-sm text-muted-foreground">

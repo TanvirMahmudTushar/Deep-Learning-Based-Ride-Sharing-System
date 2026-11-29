@@ -308,7 +308,7 @@ def test_offer_includes_passenger_rating_for_repeat_passengers(client, rider_h):
 
     assert client.post(f"/api/rider/offers/{first['id']}/accept", headers=rider_h).status_code == 200
     _finish(client, first["id"], rider_h)
-    assert client.post(f"/api/trips/{first['id']}/rate", headers=p, json={"stars": 4, "comment": "Good"}).status_code == 200
+    assert client.post(f"/api/rider/trips/{first['id']}/rate", headers=rider_h, json={"stars": 4, "tags": ["Polite"]}).status_code == 200
 
     _book(client, p, rider_h, accept=False)
     offer2 = client.get("/api/rider/offer", headers=rider_h).json()
