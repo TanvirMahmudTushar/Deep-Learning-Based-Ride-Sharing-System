@@ -115,7 +115,10 @@ export function TripsTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }) {
                   <VehicleTag type={t.vehicle_type} />
                 </TableCell>
                 <TableCell className="text-right tabular-nums">{formatKm(t.distance_km)}</TableCell>
-                <TableCell className="text-right font-medium tabular-nums">{formatTaka(t.fare_final ?? t.fare_estimate)}</TableCell>
+                <TableCell className="text-right font-medium tabular-nums">
+                  {formatTaka(t.fare_final ?? t.fare_estimate)}
+                  {t.fare_final == null && t.status !== "cancelled" && <span className="ml-1 text-xs font-normal text-muted-foreground">est.</span>}
+                </TableCell>
                 <TableCell>
                   <span className="inline-flex items-center gap-1.5">
                     <TripStatusBadge status={t.status} />
