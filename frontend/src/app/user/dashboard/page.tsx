@@ -25,7 +25,7 @@ const isTripKey = (key: unknown) => typeof key === "string" && (key.startsWith("
 /** Passenger home: overview, trips, reviews, riders, saved places and account in one tabbed view. */
 function PassengerDashboard({ profile }: { profile: Profile }) {
   const [tab, setTab] = useState<DashboardTab>("overview");
-  const [openTrip, setOpenTrip] = useState<string | null>(null);
+  const [openTripId, setOpenTripId] = useState<string | null>(null);
   const { mutate } = useSWRConfig();
   const firstName = profile.full_name.trim().split(/\s+/)[0] || "there";
 
@@ -58,13 +58,13 @@ function PassengerDashboard({ profile }: { profile: Profile }) {
         </div>
         {/* Inactive tabs unmount, so each one only fetches its data while open. */}
         <TabsContent value="overview">
-          <OverviewTab onOpenTrip={setOpenTrip} />
+          <OverviewTab onOpenTrip={setOpenTripId} />
         </TabsContent>
         <TabsContent value="trips">
-          <TripsTab onOpenTrip={setOpenTrip} />
+          <TripsTab onOpenTrip={setOpenTripId} />
         </TabsContent>
         <TabsContent value="reviews">
-          <ReviewsTab onOpenTrip={setOpenTrip} />
+          <ReviewsTab onOpenTrip={setOpenTripId} />
         </TabsContent>
         <TabsContent value="riders">
           <RidersTab />
@@ -76,7 +76,7 @@ function PassengerDashboard({ profile }: { profile: Profile }) {
           <AccountTab profile={profile} />
         </TabsContent>
       </Tabs>
-      <TripDetailDialog tripId={openTrip} onOpenChange={(open) => !open && setOpenTrip(null)} onChanged={refreshTrips} />
+      <TripDetailDialog tripId={openTripId} onOpenChange={(open) => !open && setOpenTripId(null)} onChanged={refreshTrips} />
     </main>
   );
 }
