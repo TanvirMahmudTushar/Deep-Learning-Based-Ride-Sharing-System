@@ -22,6 +22,8 @@ const spendConfig = { spent: { label: "Spent (৳)", color: "#c3c2b7" } } satisf
 /** Fixed order so the bars don't jump around as counts change. */
 const VEHICLE_ORDER: VehicleType[] = ["bike", "cng", "car"];
 
+const RECENT_LIMIT = 5;
+
 /** "2026-11-21" -> "21 Nov". Parsed as local midnight so the day never shifts across time zones. */
 function weekLabel(iso: string) {
   return new Date(`${iso}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
@@ -30,7 +32,7 @@ function weekLabel(iso: string) {
 export function OverviewTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }) {
   const router = useRouter();
   const { data: s } = useSWR<PassengerSummary>("/api/passenger/summary", fetcher);
-  const { data: recent } = useSWR<Trip[]>("/api/trips?limit=5", fetcher);
+  const { data: recent } = useSWR<Trip[]>(`/api/trips?limit=${RECENT_LIMIT}`, fetcher);
 
   if (!s) {
     return (
