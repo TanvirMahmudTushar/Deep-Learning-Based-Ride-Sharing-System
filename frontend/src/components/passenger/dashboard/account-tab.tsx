@@ -47,7 +47,7 @@ function ProfileForm({ profile }: { profile: Profile }) {
       </div>
       <div className="space-y-2">
         <Label htmlFor="acct-phone">Phone</Label>
-        <Input id="acct-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} required minLength={6} maxLength={32} autoComplete="tel" />
+        <Input id="acct-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} required minLength={6} maxLength={32} autoComplete="tel" placeholder="01XXXXXXXXX" />
         <p className="text-xs text-muted-foreground">Shared with your rider during a trip.</p>
       </div>
       <div className="space-y-2">
