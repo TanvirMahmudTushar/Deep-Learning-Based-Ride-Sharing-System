@@ -58,7 +58,7 @@ export function TripsTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }) {
             <TabsTrigger value="cancelled">Cancelled</TabsTrigger>
           </TabsList>
         </Tabs>
-        <Button variant="outline" size="sm" onClick={() => void exportCsv()} disabled={exporting}>
+        <Button variant="outline" size="sm" onClick={() => void exportCsv()} disabled={exporting} aria-busy={exporting}>
           {exporting ? <Loader2 className="animate-spin" /> : <Download />} Download CSV
         </Button>
       </div>
