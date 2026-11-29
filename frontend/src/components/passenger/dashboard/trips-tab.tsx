@@ -35,7 +35,7 @@ export function TripsTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }) {
     try {
       const blob = await api<Blob>("/api/passenger/trips/export", { raw: true });
       const url = URL.createObjectURL(blob);
-      const a = Object.assign(document.createElement("a"), { href: url, download: "cholo-trips.csv" });
+      const a = Object.assign(document.createElement("a"), { href: url, download: `cholo-trips-${new Date().toISOString().slice(0, 10)}.csv` });
       a.click();
       URL.revokeObjectURL(url);
     } catch (e) {
