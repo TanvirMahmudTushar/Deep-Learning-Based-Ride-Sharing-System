@@ -15,6 +15,7 @@ import type { Trip } from "@/lib/types";
 
 const PAGE = 25;
 
+/** Paginated trip history with a status filter and CSV export. */
 export function TripsTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }) {
   const [filter, setFilter] = useState("all");
   const statusParam = filter === "all" ? "" : `&status_filter=${filter}`;
