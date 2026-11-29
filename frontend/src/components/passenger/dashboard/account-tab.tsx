@@ -13,6 +13,7 @@ import { api, fetcher } from "@/lib/api";
 import { updateSessionProfile } from "@/lib/session";
 import type { PassengerSummary, Profile } from "@/lib/types";
 
+/** Name and phone editor; email is fixed after sign-up. */
 function ProfileForm({ profile }: { profile: Profile }) {
   const [name, setName] = useState(profile.full_name);
   const [phone, setPhone] = useState(profile.phone);
