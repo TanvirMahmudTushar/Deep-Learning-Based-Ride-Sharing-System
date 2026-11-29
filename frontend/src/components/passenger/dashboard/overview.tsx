@@ -12,7 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import { Skeleton } from "@/components/ui/skeleton";
 import { fetcher } from "@/lib/api";
-import { formatKm, formatMinutes, formatTaka, VEHICLE_COLOR, VEHICLE_LABEL } from "@/lib/format";
+import { formatKm, formatMinutes, formatTaka, plural, VEHICLE_COLOR, VEHICLE_LABEL } from "@/lib/format";
 import { setPrefill } from "@/lib/prefill";
 import type { PassengerSummary, Trip, VehicleType } from "@/lib/types";
 
@@ -165,7 +165,7 @@ export function OverviewTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }
                 <div className="min-w-0 flex-1">
                   <div className="truncate">{d.address}</div>
                   <div className="text-xs text-muted-foreground">
-                    {d.trips} ride{d.trips === 1 ? "" : "s"} · last by {VEHICLE_LABEL[d.vehicle_type]}
+                    {plural(d.trips, "ride")} · last by {VEHICLE_LABEL[d.vehicle_type]}
                   </div>
                 </div>
                 <Button size="sm" variant="secondary" onClick={() => bookTo(d)}>
