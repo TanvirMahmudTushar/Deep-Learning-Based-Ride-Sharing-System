@@ -24,6 +24,11 @@ const VEHICLE_ORDER: VehicleType[] = ["bike", "cng", "car"];
 
 const RECENT_LIMIT = 5;
 
+/** Compact axis ticks: ৳850, ৳1.2k. */
+function takaTick(v: number) {
+  return v >= 1000 ? `৳${Math.round(v / 100) / 10}k` : `৳${v}`;
+}
+
 /** "2026-11-21" -> "21 Nov". Parsed as local midnight so the day never shifts across time zones. */
 function weekLabel(iso: string) {
   return new Date(`${iso}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
@@ -96,7 +101,7 @@ export function OverviewTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }
                   tickLine={false}
                   axisLine={false}
                   width={48}
-                  tickFormatter={(v: number) => (v >= 1000 ? `৳${Math.round(v / 100) / 10}k` : `৳${v}`)}
+                  tickFormatter={takaTick}
                   fontSize={11}
                 />
                 <ChartTooltip
