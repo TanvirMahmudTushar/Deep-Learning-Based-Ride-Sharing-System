@@ -33,7 +33,7 @@ function PassengerDashboard({ profile }: { profile: Profile }) {
   const refreshTrips = () => void mutate(isTripKey);
 
   return (
-    <main className="min-h-0 flex-1 overflow-y-auto">
+    <main aria-labelledby="dashboard-title" className="min-h-0 flex-1 overflow-y-auto">
       <Tabs value={tab} onValueChange={(value) => setTab(value as DashboardTab)} className="mx-auto w-full max-w-7xl gap-4 p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
