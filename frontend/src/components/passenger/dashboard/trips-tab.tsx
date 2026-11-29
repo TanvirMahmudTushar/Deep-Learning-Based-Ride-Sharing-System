@@ -87,7 +87,7 @@ export function TripsTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }) {
             {trips.map((t) => (
               <TableRow
                 key={t.id}
-                className="cursor-pointer"
+                className="cursor-pointer focus-visible:bg-muted/50 focus-visible:outline-none"
                 onClick={() => onOpenTrip(t.id)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
