@@ -80,6 +80,13 @@ export function OverviewTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }
 
   return (
     <div className="space-y-4">
+      {s.outstanding_fee ? (
+        <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
+          {s.outstanding_fee > 0
+            ? `A ${formatTaka(s.outstanding_fee)} late-cancellation fee will be added to your next ride.`
+            : `You have ${formatTaka(-s.outstanding_fee)} credit for your next ride.`}
+        </p>
+      ) : null}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
         <Stat label="Rides completed" value={s.trips_completed} hint={`${s.rides_this_month} this month`} />
         <Stat label="Total spent" value={formatTaka(s.spent_total)} hint={`${formatTaka(s.spent_this_month)} this month`} />
