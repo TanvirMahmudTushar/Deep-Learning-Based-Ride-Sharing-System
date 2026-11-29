@@ -15,7 +15,7 @@ const STAR_SCALE = [1, 2, 3, 4, 5];
 /** Read-only 1–5 star row. */
 function Stars({ n }: { n: number }) {
   return (
-    <span className="inline-flex" aria-label={`${n} out of 5 stars`}>
+    <span className="inline-flex" role="img" aria-label={`${n} out of 5 stars`}>
       {STAR_SCALE.map((i) => (
         <Star key={i} className={cn("size-4", i <= n ? "fill-amber-300 text-amber-300" : "text-muted-foreground/40")} />
       ))}
