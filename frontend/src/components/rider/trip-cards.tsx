@@ -10,6 +10,8 @@ import { TripChat } from "@/components/trip-chat";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
@@ -238,6 +240,10 @@ export function ActiveTripCard({
   const [busy, setBusy] = useState(false);
   const [confirmFar, setConfirmFar] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [safetyOpen, setSafetyOpen] = useState(false);
+  const [safetyKind, setSafetyKind] = useState<"rider_sos" | "traffic_stop_checkin">("rider_sos");
+  const [safetyNote, setSafetyNote] = useState("");
+  const [safetyBusy, setSafetyBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   // Status steps:
@@ -256,8 +262,35 @@ export function ActiveTripCard({
   useEffect(() => {
     setConfirmFar(false);
     setCancelOpen(false);
+    setSafetyOpen(false);
     setActionError(null);
   }, [trip.id, trip.status, stage]);
+
+  async function submitSafety() {
+    setSafetyBusy(true);
+    try {
+      await api(`/api/rider/trips/${trip.id}/sos`, {
+        json: {
+          kind: safetyKind,
+          note: safetyNote.trim(),
+          lat: position?.lat ?? null,
+          lng: position?.lng ?? null,
+        },
+      });
+      toast.success(
+        safetyKind === "rider_sos"
+          ? "Emergency SOS sent to Support."
+          : "Traffic-stop check-in logged with Support.",
+      );
+      setSafetyOpen(false);
+      setSafetyNote("");
+      onChanged();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not send safety alert");
+    } finally {
+      setSafetyBusy(false);
+    }
+  }
 
   const target = stage === "ongoing" ? trip.drop : trip.pickup;
   const distanceKm = position ? haversineKm(position, target) : null;
@@ -380,15 +413,33 @@ export function ActiveTripCard({
             <div className="truncate font-medium">{trip.passenger_name}</div>
           </div>
         </div>
-        {trip.passenger_phone && (
-          <motion.div whileTap={{ scale: 0.97 }} whileHover={{ y: -1 }} transition={SPRING_UI}>
-            <Button variant="outline" size="icon" className="size-9 rounded-full" asChild>
-              <a href={`tel:${trip.passenger_phone}`} aria-label="Call passenger">
-                <Phone className="size-4" />
-              </a>
-            </Button>
-          </motion.div>
-        )}
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button
+            type="button"
+            variant={trip.rider_sos_active ? "destructive" : "outline"}
+            size="sm"
+            className={cn(
+              "h-9 rounded-full px-3 text-xs font-semibold",
+              !trip.rider_sos_active && "border-red-500/40 text-red-300 hover:bg-red-500/10 hover:text-red-200",
+            )}
+            onClick={() => {
+              setSafetyKind("rider_sos");
+              setSafetyOpen(true);
+            }}
+          >
+            <ShieldAlert className="size-3.5" />
+            {trip.rider_sos_active ? "SOS Sent" : trip.traffic_stop_active ? "Checked in" : "SOS"}
+          </Button>
+          {trip.passenger_phone && (
+            <motion.div whileTap={{ scale: 0.97 }} whileHover={{ y: -1 }} transition={SPRING_UI}>
+              <Button variant="outline" size="icon" className="size-9 rounded-full" asChild>
+                <a href={`tel:${trip.passenger_phone}`} aria-label="Call passenger">
+                  <Phone className="size-4" />
+                </a>
+              </Button>
+            </motion.div>
+          )}
+        </div>
       </div>
 
       {/* Route & Navigation Target Card */}
@@ -548,6 +599,83 @@ export function ActiveTripCard({
         </motion.div>
       </div>
       <RiderCancelDialog key={trip.id} trip={trip} open={cancelOpen} onOpenChange={setCancelOpen} onCancelled={onChanged} />
+
+      <Dialog open={safetyOpen} onOpenChange={setSafetyOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <ShieldAlert className="size-5 text-red-400" />
+              Rider Safety &amp; Check-in
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Send an immediate alert with your live GPS coordinates to Support.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 gap-2">
+              <button
+                type="button"
+                onClick={() => setSafetyKind("rider_sos")}
+                className={cn(
+                  "rounded-xl border p-3 text-left transition-colors",
+                  safetyKind === "rider_sos"
+                    ? "border-red-500 bg-red-500/15 text-foreground"
+                    : "border-border bg-card hover:bg-muted/40",
+                )}
+              >
+                <div className="text-sm font-semibold text-red-300">Emergency SOS</div>
+                <div className="text-xs text-muted-foreground">
+                  Critical safety alert. Escalates immediately to Support &amp; Admins.
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSafetyKind("traffic_stop_checkin")}
+                className={cn(
+                  "rounded-xl border p-3 text-left transition-colors",
+                  safetyKind === "traffic_stop_checkin"
+                    ? "border-amber-500 bg-amber-500/15 text-foreground"
+                    : "border-border bg-card hover:bg-muted/40",
+                )}
+              >
+                <div className="text-sm font-semibold text-amber-300">Traffic / Police Stop Check-in</div>
+                <div className="text-xs text-muted-foreground">
+                  Logs your location and stop status with Support during the trip.
+                </div>
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="rider-safety-note" className="text-xs">
+                Optional note
+              </Label>
+              <Input
+                id="rider-safety-note"
+                value={safetyNote}
+                onChange={(e) => setSafetyNote(e.target.value)}
+                maxLength={300}
+                placeholder="Brief details (optional)..."
+              />
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button type="button" variant="outline" onClick={() => setSafetyOpen(false)} disabled={safetyBusy}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant={safetyKind === "rider_sos" ? "destructive" : "default"}
+              disabled={safetyBusy}
+              onClick={() => void submitSafety()}
+            >
+              {safetyBusy && <Loader2 className="size-4 animate-spin" />}
+              {safetyKind === "rider_sos" ? "Confirm & Send SOS" : "Confirm Check-in"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

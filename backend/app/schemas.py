@@ -210,6 +210,16 @@ class VehicleChangeReviewIn(BaseModel):
     note: str = Field(default="", max_length=300)
 
 
+RiderSafetyKind = Literal["rider_sos", "traffic_stop_checkin"]
+
+
+class RiderSafetyIn(BaseModel):
+    kind: RiderSafetyKind = "rider_sos"
+    note: str = Field(default="", max_length=300)
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+
+
 class RiderPublic(BaseModel):
     id: str
     full_name: str
@@ -320,6 +330,8 @@ class TripOut(BaseModel):
     rating_comment: str | None
     has_alert: bool
     sos_active: bool
+    rider_sos_active: bool = False
+    traffic_stop_active: bool = False
     requested_at: UTCDateTime
     accepted_at: UTCDateTime | None
     arrived_at: UTCDateTime | None
@@ -446,6 +458,8 @@ def trip_out(db: Session, trip: Trip, include_route: bool = True, for_rider: boo
         rating_comment=(trip.rating.comment or None) if trip.rating else None,
         has_alert=bool(alert_types & DETECTOR_ALERTS),
         sos_active="sos" in alert_types and not for_rider,
+        rider_sos_active="rider_sos" in alert_types and for_rider,
+        traffic_stop_active="traffic_stop_checkin" in alert_types and for_rider,
         requested_at=trip.requested_at,
         accepted_at=trip.accepted_at,
         arrived_at=trip.arrived_at,

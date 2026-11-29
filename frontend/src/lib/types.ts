@@ -147,6 +147,8 @@ export interface Trip {
   rating_comment: string | null;
   has_alert: boolean;
   sos_active: boolean;
+  rider_sos_active?: boolean;
+  traffic_stop_active?: boolean;
   requested_at: string;
   accepted_at: string | null;
   arrived_at: string | null;

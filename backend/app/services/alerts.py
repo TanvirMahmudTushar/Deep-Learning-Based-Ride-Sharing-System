@@ -60,6 +60,10 @@ def _create(db: Session, trip: Trip, alert_type: str, score: float, details: dic
     notify = None
     if alert_type == "sos":
         notify = ("Passenger SOS", f"Emergency on a {trip.vehicle_type_requested} trip from {trip.pickup_address}.")
+    elif alert_type == "rider_sos":
+        notify = ("Rider SOS", f"Rider emergency on a {trip.vehicle_type_requested} trip from {trip.pickup_address}.")
+    elif alert_type == "traffic_stop_checkin":
+        notify = ("Traffic Stop Check-in", f"Rider checked in at a traffic stop ({trip.pickup_address}).")
     emit(db, ADMINS, "alert.new", notify=notify, alert_id=alert.id, alert_type=alert_type)
     emit(db, trip.user_id, "trip.updated", trip_id=trip.id, status=trip.status)
     if trip.rider:
@@ -83,6 +87,40 @@ def raise_sos(db: Session, trip: Trip, note: str) -> SafetyAlert:
     }
     # Highest priority: score well above the detector's alert threshold.
     return _create(db, trip, "sos", 10.0, details)
+
+
+def raise_rider_safety(
+    db: Session,
+    trip: Trip,
+    kind: str,
+    note: str,
+    lat: float | None = None,
+    lng: float | None = None,
+) -> SafetyAlert:
+    """Rider emergency SOS or traffic-stop check-in. One open alert per kind per trip."""
+    existing = db.scalar(
+        select(SafetyAlert).where(SafetyAlert.trip_id == trip.id, SafetyAlert.alert_type == kind, SafetyAlert.status == "open")
+    )
+    if existing:
+        return existing
+    if lat is not None and lng is not None:
+        p = (lat, lng)
+    elif trip.rider and trip.rider.current_lat is not None and trip.rider.current_lng is not None:
+        p = (trip.rider.current_lat, trip.rider.current_lng)
+    else:
+        p = (trip.pickup_lat, trip.pickup_lng)
+    details = {
+        "vehicle_type": trip.vehicle_type_requested,
+        "progress_pct": _progress_pct(trip, p) if trip.status == "ongoing" else 0,
+        "lat": round(p[0], 5),
+        "lng": round(p[1], 5),
+        "trip_status": trip.status,
+        "note": note.strip(),
+        "reported_by": "rider",
+        "reported_at": utcnow().isoformat(),
+    }
+    score = 10.0 if kind == "rider_sos" else 7.0
+    return _create(db, trip, kind, score, details)
 
 
 def file_report(db: Session, trip: Trip, category: str, note: str) -> SafetyAlert:

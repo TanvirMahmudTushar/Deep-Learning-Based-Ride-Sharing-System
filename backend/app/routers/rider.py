@@ -13,10 +13,10 @@ from app.db import local_day_start, utcnow
 from app.geo import haversine_km
 from app.models import DemandForecast, MatchScore, Payment, Profile, Rider, Trip, Vehicle
 from app.routers.auth import phone_taken
-from app.schemas import RiderCancelIn, RiderContactIn, RiderOnboardingVehicleIn, AutoDriveIn, LocationIn, MessageIn, OfferOut, OnlineIn, RiderMe, TripOut, iso_utc, live_eta_min, normalize_phone, rider_rating, trip_out, vehicle_out
+from app.schemas import RiderCancelIn, RiderContactIn, RiderOnboardingVehicleIn, RiderSafetyIn, AutoDriveIn, LocationIn, MessageIn, OfferOut, OnlineIn, RiderMe, TripOut, iso_utc, live_eta_min, normalize_phone, rider_rating, trip_out, vehicle_out
 from app.security import DB, CurrentRider, verify_password
 from app.realtime import ADMINS, emit
-from app.services import availability, demand, documents, messages, payments, pricing, weather
+from app.services import alerts, availability, demand, documents, messages, payments, pricing, weather
 from app.services import trips as trip_service
 from app.services.zones import all_zones
 
@@ -259,6 +259,16 @@ def start(trip_id: str, db: DB, rider: CurrentRider):
 @router.post("/trips/{trip_id}/complete", response_model=TripOut)
 def complete(trip_id: str, db: DB, rider: CurrentRider):
     trip = trip_service.complete(db, _assigned_trip(db, rider, trip_id))
+    db.commit()
+    return trip_out(db, trip, for_rider=True)
+
+
+@router.post("/trips/{trip_id}/sos", response_model=TripOut)
+def safety_alert(trip_id: str, body: RiderSafetyIn, db: DB, rider: CurrentRider):
+    trip = _assigned_trip(db, rider, trip_id)
+    if trip.status not in ("accepted", "ongoing"):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Safety alerts are for active trips")
+    alerts.raise_rider_safety(db, trip, body.kind, body.note, body.lat, body.lng)
     db.commit()
     return trip_out(db, trip, for_rider=True)
 

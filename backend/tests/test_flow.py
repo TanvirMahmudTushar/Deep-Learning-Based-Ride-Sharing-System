@@ -613,3 +613,48 @@ def test_new_verified_rider_has_zero_cancel_rate(client, admin_h):
     assert me["cancel_rate"] == 0.0
 
 
+def test_rider_sos_and_traffic_stop_checkin(client, user_h, rider_h, admin_h):
+    with SessionLocal() as db:
+        db.execute(update(Rider).where(Rider.is_simulated.is_(True)).values(is_online=False))
+        db.commit()
+
+    assert client.post("/api/rider/online", headers=rider_h, json={"is_online": True, "lat": 23.7815, "lng": 90.4140}).status_code == 200
+    trip = client.post("/api/trips", headers=user_h, json={"pickup": GULSHAN, "drop": DHANMONDI, "vehicle_type": "bike"}).json()
+    trip_id = trip["id"]
+    assert client.post(f"/api/rider/offers/{trip_id}/accept", headers=rider_h).status_code == 200
+
+    # Traffic stop check-in
+    checkin = client.post(
+        f"/api/rider/trips/{trip_id}/sos",
+        headers=rider_h,
+        json={"kind": "traffic_stop_checkin", "note": "Police checkpoint at Banani", "lat": 23.791, "lng": 90.405},
+    )
+    assert checkin.status_code == 200, checkin.text
+    assert checkin.json()["traffic_stop_active"] is True
+    assert checkin.json()["rider_sos_active"] is False
+
+    # Emergency SOS
+    sos = client.post(
+        f"/api/rider/trips/{trip_id}/sos",
+        headers=rider_h,
+        json={"kind": "rider_sos", "note": "Urgent assistance needed", "lat": 23.792, "lng": 90.406},
+    )
+    assert sos.status_code == 200, sos.text
+    assert sos.json()["rider_sos_active"] is True
+
+    # Visible to Support/Admin in /api/admin/alerts
+    alerts_resp = client.get("/api/admin/alerts", headers=admin_h)
+    assert alerts_resp.status_code == 200
+    trip_alerts = [a for a in alerts_resp.json() if a["trip_id"] == trip_id]
+    types = {a["alert_type"] for a in trip_alerts}
+    assert {"traffic_stop_checkin", "rider_sos"}.issubset(types)
+
+    # Clean up active trip and test alerts so subsequent tests are unaffected
+    assert client.post(f"/api/rider/trips/{trip_id}/cancel", headers=rider_h, json={"reason": "other"}).status_code == 200
+    with SessionLocal() as db:
+        from app.models import SafetyAlert
+        db.execute(update(SafetyAlert).where(SafetyAlert.trip_id == trip_id).values(status="closed"))
+        db.commit()
+
+
+
