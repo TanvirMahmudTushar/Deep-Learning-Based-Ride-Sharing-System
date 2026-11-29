@@ -37,7 +37,8 @@ export function TripsTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }) {
       const url = URL.createObjectURL(blob);
       const a = Object.assign(document.createElement("a"), { href: url, download: `cholo-trips-${new Date().toISOString().slice(0, 10)}.csv` });
       a.click();
-      URL.revokeObjectURL(url);
+      // Revoking synchronously can cancel the download in some browsers.
+      setTimeout(() => URL.revokeObjectURL(url), 0);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not download your trips");
     } finally {
