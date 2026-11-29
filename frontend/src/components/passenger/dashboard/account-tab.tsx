@@ -13,6 +13,11 @@ import { api, fetcher } from "@/lib/api";
 import { updateSessionProfile } from "@/lib/session";
 import type { PassengerSummary, Profile } from "@/lib/types";
 
+/** "2025-03-14T…" -> "March 2025". */
+function formatMemberSince(iso: string) {
+  return new Date(iso).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+}
+
 /** Name and phone editor; email is fixed after sign-up. */
 function ProfileForm({ profile }: { profile: Profile }) {
   const [name, setName] = useState(profile.full_name);
@@ -70,7 +75,7 @@ function ProfileForm({ profile }: { profile: Profile }) {
 /** Profile details and password change. */
 export function AccountTab({ profile }: { profile: Profile }) {
   const { data: s } = useSWR<PassengerSummary>("/api/passenger/summary", fetcher);
-  const since = s?.member_since ? new Date(s.member_since).toLocaleDateString("en-GB", { month: "long", year: "numeric" }) : null;
+  const since = s?.member_since ? formatMemberSince(s.member_since) : null;
 
   return (
     <div className="grid gap-4 lg:grid-cols-2">
