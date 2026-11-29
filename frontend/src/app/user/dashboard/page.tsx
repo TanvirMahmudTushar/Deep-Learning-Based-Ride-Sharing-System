@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { Profile } from "@/lib/types";
 
+/** Passenger home: overview, trips, reviews, riders, saved places and account in one tabbed view. */
 function PassengerDashboard({ profile }: { profile: Profile }) {
   const [tab, setTab] = useState("overview");
   const [openTrip, setOpenTrip] = useState<string | null>(null);
