@@ -77,6 +77,13 @@ export function TripsTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }) {
             </TableRow>
           </TableHeader>
           <TableBody>
+            {!data && (
+              <TableRow>
+                <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
+                  Loading trips…
+                </TableCell>
+              </TableRow>
+            )}
             {data && trips.length === 0 && (
               <TableRow>
                 <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
