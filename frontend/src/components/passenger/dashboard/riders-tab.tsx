@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { Ban, Heart } from "lucide-react";
-import { RatingText, VehicleTag } from "@/components/ride-bits";
+import { CountBadge, RatingText, VehicleTag } from "@/components/ride-bits";
 import { setRiderPreference, usePassengerRiders } from "@/components/passenger/rider-preference";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -69,7 +69,7 @@ export function RidersTab() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Heart className="size-4 fill-rose-500 text-rose-500" /> Favourite riders
+            <Heart className="size-4 fill-rose-500 text-rose-500" /> Favourite riders <CountBadge n={data.favourites.length} />
           </CardTitle>
           <CardDescription>When a favourite is nearby and free, they get your ride request first.</CardDescription>
         </CardHeader>
