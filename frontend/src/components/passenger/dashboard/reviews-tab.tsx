@@ -6,7 +6,7 @@ import { VehicleTag } from "@/components/ride-bits";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { fetcher } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { PassengerReview } from "@/lib/types";
 
@@ -40,8 +40,14 @@ export function ReviewsTab({ onOpenTrip }: { onOpenTrip: (id: string) => void })
     return <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">You haven&apos;t rated any rides yet. You can rate a ride from its trip details once it&apos;s finished.</p>;
   }
 
+  const average = reviews.reduce((sum, r) => sum + r.stars, 0) / reviews.length;
+
   return (
-    <div className="grid gap-3 md:grid-cols-2">
+    <div className="space-y-3">
+      <p className="text-sm text-muted-foreground">
+        {plural(reviews.length, "rating")} given · {average.toFixed(1)} average
+      </p>
+      <div className="grid gap-3 md:grid-cols-2">
       {reviews.map((r) => (
         <Card
           key={r.trip_id}
@@ -65,6 +71,7 @@ export function ReviewsTab({ onOpenTrip }: { onOpenTrip: (id: string) => void })
           </div>
         </Card>
       ))}
+      </div>
     </div>
   );
 }
