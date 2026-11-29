@@ -24,7 +24,7 @@ function ProfileForm({ profile }: { profile: Profile }) {
     e.preventDefault();
     setSaving(true);
     try {
-      const updated = await api<Profile>("/api/auth/me", { method: "PATCH", json: { full_name: name, phone } });
+      const updated = await api<Profile>("/api/auth/me", { method: "PATCH", json: { full_name: name.trim(), phone: phone.trim() } });
       updateSessionProfile(updated);
       toast.success("Profile updated");
     } catch (err) {
