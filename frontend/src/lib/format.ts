@@ -32,8 +32,11 @@ export function formatTaka(value: number | null | undefined): string {
 export function formatMinutes(value: number | null | undefined): string {
   if (value == null) return "—";
   if (value < 1) return "<1 min";
-  if (value < 60) return `${Math.round(value)} min`;
-  return `${Math.floor(value / 60)} h ${Math.round(value % 60)} min`;
+  const total = Math.round(value);
+  if (total < 60) return `${total} min`;
+  const hours = Math.floor(total / 60);
+  const mins = total % 60;
+  return mins === 0 ? `${hours} h` : `${hours} h ${mins} min`;
 }
 
 export function formatKm(value: number | null | undefined): string {
