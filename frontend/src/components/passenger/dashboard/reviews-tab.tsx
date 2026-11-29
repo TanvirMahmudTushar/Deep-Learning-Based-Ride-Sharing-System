@@ -17,7 +17,7 @@ function Stars({ n }: { n: number }) {
   return (
     <span className="inline-flex" role="img" aria-label={`${n} out of 5 stars`}>
       {STAR_SCALE.map((i) => (
-        <Star key={i} className={cn("size-4", i <= n ? "fill-amber-300 text-amber-300" : "text-muted-foreground/40")} />
+        <Star key={i} aria-hidden className={cn("size-4", i <= n ? "fill-amber-300 text-amber-300" : "text-muted-foreground/40")} />
       ))}
     </span>
   );
