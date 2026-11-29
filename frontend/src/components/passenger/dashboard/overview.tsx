@@ -164,7 +164,7 @@ export function OverviewTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }
               <div key={d.address} className="flex items-center gap-3 rounded-lg border p-3 text-sm">
                 <MapPin aria-hidden className="size-4 shrink-0 text-muted-foreground" />
                 <div className="min-w-0 flex-1">
-                  <div className="truncate">{d.address}</div>
+                  <div className="truncate" title={d.address}>{d.address}</div>
                   <div className="text-xs text-muted-foreground">
                     {plural(d.trips, "ride")} · last by {VEHICLE_LABEL[d.vehicle_type]}
                   </div>
