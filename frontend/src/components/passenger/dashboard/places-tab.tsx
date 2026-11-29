@@ -145,7 +145,7 @@ export function PlacesTab() {
                     <div className="truncate font-medium" title={p.label}>{p.label}</div>
                     <div className="truncate text-xs text-muted-foreground" title={p.address}>{p.address}</div>
                   </div>
-                  <Button size="xs" variant="secondary" onClick={() => book(p, "pickup")}>
+                  <Button size="xs" variant="secondary" aria-label={`Book a ride from ${p.label}`} onClick={() => book(p, "pickup")}>
                     From here
                   </Button>
                   <Button size="xs" variant="secondary" onClick={() => book(p, "drop")}>
