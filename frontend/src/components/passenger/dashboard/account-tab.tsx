@@ -20,6 +20,11 @@ function ProfileForm({ profile }: { profile: Profile }) {
   const [saving, setSaving] = useState(false);
   const dirty = name.trim() !== profile.full_name || phone.trim() !== profile.phone;
 
+  function reset() {
+    setName(profile.full_name);
+    setPhone(profile.phone);
+  }
+
   async function save(e: FormEvent) {
     e.preventDefault();
     setSaving(true);
@@ -50,9 +55,14 @@ function ProfileForm({ profile }: { profile: Profile }) {
         <Input id="acct-email" type="email" value={profile.email} autoComplete="email" disabled />
         <p className="text-xs text-muted-foreground">Your email can&apos;t be changed.</p>
       </div>
-      <Button type="submit" disabled={!dirty || saving}>
-        {saving && <Loader2 className="animate-spin" />} Save changes
-      </Button>
+      <div className="flex gap-2">
+        <Button type="submit" disabled={!dirty || saving}>
+          {saving && <Loader2 className="animate-spin" />} Save changes
+        </Button>
+        <Button type="button" variant="ghost" disabled={!dirty || saving} onClick={reset}>
+          Reset
+        </Button>
+      </div>
     </form>
   );
 }
