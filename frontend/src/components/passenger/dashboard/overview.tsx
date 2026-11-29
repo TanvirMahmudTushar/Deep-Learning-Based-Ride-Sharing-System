@@ -58,7 +58,7 @@ export function OverviewTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }
     return (
       <Card>
         <CardContent className="space-y-3 py-12 text-center">
-          <MapPin className="mx-auto size-6 text-muted-foreground" />
+          <MapPin aria-hidden className="mx-auto size-6 text-muted-foreground" />
           <p className="font-medium">No rides yet</p>
           <p className="text-sm text-muted-foreground">Your spending, trips and favourite places will show up here after your first ride.</p>
           <Button asChild>
