@@ -43,7 +43,7 @@ function ProfileForm({ profile }: { profile: Profile }) {
     <form onSubmit={save} className="space-y-4">
       <div className="space-y-2">
         <Label htmlFor="acct-name">Full name</Label>
-        <Input id="acct-name" value={name} onChange={(e) => setName(e.target.value)} required minLength={2} maxLength={120} autoComplete="name" />
+        <Input id="acct-name" value={name} onChange={(e) => setName(e.target.value)} required minLength={2} maxLength={120} autoComplete="name" autoCapitalize="words" />
       </div>
       <div className="space-y-2">
         <Label htmlFor="acct-phone">Phone</Label>
