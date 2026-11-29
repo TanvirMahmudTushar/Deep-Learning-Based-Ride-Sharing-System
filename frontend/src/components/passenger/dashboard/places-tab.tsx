@@ -80,7 +80,7 @@ export function PlacesTab() {
               <div className="space-y-2">
                 <Label htmlFor="place-label">Name</Label>
                 <Input id="place-label" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={40} required placeholder="Home, Work, Mum's house…" />
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   {QUICK_PLACE_LABELS.map((q) => (
                     <Button key={q.label} type="button" size="xs" variant="outline" aria-pressed={label === q.label} onClick={() => setLabel(q.label)}>
                       <q.icon /> {q.label}
