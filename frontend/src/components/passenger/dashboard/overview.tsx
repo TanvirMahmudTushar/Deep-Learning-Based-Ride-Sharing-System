@@ -34,6 +34,7 @@ function weekLabel(iso: string) {
   return new Date(`${iso}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
 
+/** Stats, weekly spending, vehicle mix, frequent destinations and recent trips. */
 export function OverviewTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }) {
   const router = useRouter();
   const { data: s } = useSWR<PassengerSummary>("/api/passenger/summary", fetcher);
