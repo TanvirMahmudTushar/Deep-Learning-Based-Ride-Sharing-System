@@ -112,7 +112,7 @@ export function OverviewTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }
                     <ChartTooltipContent
                       labelFormatter={(_, payload) => {
                         const row = payload?.[0]?.payload as (typeof weekly)[number] | undefined;
-                        return row ? `Week of ${row.label} · ${row.rides} ride${row.rides === 1 ? "" : "s"}` : "";
+                        return row ? `Week of ${row.label} · ${plural(row.rides, "ride")}` : "";
                       }}
                     />
                   }
