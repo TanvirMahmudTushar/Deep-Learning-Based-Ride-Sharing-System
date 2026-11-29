@@ -84,7 +84,7 @@ export function RidersTab() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Ban className="size-4" /> Blocked riders <CountBadge n={data.blocked.length} />
+            <Ban aria-hidden className="size-4" /> Blocked riders <CountBadge n={data.blocked.length} />
           </CardTitle>
           <CardDescription>Blocked riders are never offered your rides. They aren&apos;t told.</CardDescription>
         </CardHeader>
