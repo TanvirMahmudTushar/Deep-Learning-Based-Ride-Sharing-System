@@ -8,7 +8,7 @@ import { setRiderPreference, usePassengerRiders } from "@/components/passenger/r
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, plural } from "@/lib/format";
 import type { PassengerRiderEntry } from "@/lib/types";
 
 /** One rider with their stats and a single action (remove or unblock). */
@@ -21,7 +21,7 @@ function RiderRow({ r, action, busy, onAction }: { r: PassengerRiderEntry; actio
           {r.vehicle_type && <VehicleTag type={r.vehicle_type} className="text-xs font-normal" />}
         </div>
         <div className="text-xs text-muted-foreground">
-          {[r.vehicle_model, r.trips_together ? `${r.trips_together} ${r.trips_together === 1 ? "ride" : "rides"} together` : null, r.last_trip_at ? `last ${formatDateTime(r.last_trip_at)}` : null]
+          {[r.vehicle_model, r.trips_together ? `${plural(r.trips_together, "ride")} together` : null, r.last_trip_at ? `last ${formatDateTime(r.last_trip_at)}` : null]
             .filter(Boolean)
             .join(" · ")}
         </div>
