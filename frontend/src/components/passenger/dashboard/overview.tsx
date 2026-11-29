@@ -162,7 +162,7 @@ export function OverviewTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }
             {s.top_destinations.length === 0 && <p className="text-sm text-muted-foreground">Places you ride to often will show up here.</p>}
             {s.top_destinations.map((d) => (
               <div key={d.address} className="flex items-center gap-3 rounded-lg border p-3 text-sm">
-                <MapPin className="size-4 shrink-0 text-muted-foreground" />
+                <MapPin aria-hidden className="size-4 shrink-0 text-muted-foreground" />
                 <div className="min-w-0 flex-1">
                   <div className="truncate">{d.address}</div>
                   <div className="text-xs text-muted-foreground">
