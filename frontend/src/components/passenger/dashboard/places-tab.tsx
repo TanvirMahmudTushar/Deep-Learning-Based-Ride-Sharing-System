@@ -113,6 +113,11 @@ export function PlacesTab() {
                     ))}
                   </SelectContent>
                 </Select>
+                {point && (
+                  <Button type="button" size="xs" variant="ghost" onClick={() => setPoint(null)}>
+                    Clear pin
+                  </Button>
+                )}
               </div>
               <Button type="submit" className="w-full" disabled={!point || !label.trim() || saving}>
                 {saving && <Loader2 className="animate-spin" />} Save place
