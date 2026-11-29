@@ -61,7 +61,7 @@ function PassengerDashboard({ profile }: { profile: Profile }) {
         </div>
         {/* Inactive tabs unmount, so each one only fetches its data while open. */}
         <TabsContent value="overview">
-          <OverviewTab onOpenTrip={setOpenTripId} />
+          <OverviewTab onOpenTrip={setOpenTripId} onViewAll={() => setTab("trips")} />
         </TabsContent>
         <TabsContent value="trips">
           <TripsTab onOpenTrip={setOpenTripId} />
