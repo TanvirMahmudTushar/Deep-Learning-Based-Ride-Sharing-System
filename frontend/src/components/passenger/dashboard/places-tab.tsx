@@ -12,6 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { api, fetcher } from "@/lib/api";
 import { plural } from "@/lib/format";
 import { setPrefill } from "@/lib/prefill";
@@ -133,6 +134,7 @@ export function PlacesTab() {
             <CardDescription>{places?.length ? `${plural(places.length, "place")} · shown as shortcuts when you book.` : "They appear as shortcuts when you book."}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-2">
+            {!places && <Skeleton className="h-14" />}
             {places?.length === 0 && <p className="text-sm text-muted-foreground">No saved places yet.</p>}
             {places?.map((p) => {
               const Icon = placeIcon(p.label);
