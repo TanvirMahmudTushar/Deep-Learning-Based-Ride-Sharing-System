@@ -89,7 +89,12 @@ export function TripsTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }) {
                 key={t.id}
                 className="cursor-pointer"
                 onClick={() => onOpenTrip(t.id)}
-                onKeyDown={(e) => e.key === "Enter" && onOpenTrip(t.id)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onOpenTrip(t.id);
+                  }
+                }}
                 tabIndex={0}
               >
                 <TableCell className="whitespace-nowrap text-muted-foreground">{formatDateTime(t.requested_at)}</TableCell>
