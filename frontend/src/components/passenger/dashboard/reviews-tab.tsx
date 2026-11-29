@@ -54,7 +54,12 @@ export function ReviewsTab({ onOpenTrip }: { onOpenTrip: (id: string) => void })
           role="button"
           tabIndex={0}
           onClick={() => onOpenTrip(r.trip_id)}
-          onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && onOpenTrip(r.trip_id)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              onOpenTrip(r.trip_id);
+            }
+          }}
           className="cursor-pointer gap-2 p-4 transition-colors hover:bg-accent/30"
         >
           <div className="flex items-center justify-between gap-2">
