@@ -10,7 +10,7 @@ import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api, fetcher } from "@/lib/api";
-import { formatDateTime, formatKm, formatTaka } from "@/lib/format";
+import { formatDateTime, formatKm, formatTaka, plural } from "@/lib/format";
 import type { Trip } from "@/lib/types";
 
 const PAGE = 25;
@@ -130,6 +130,8 @@ export function TripsTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }) {
           </TableBody>
         </Table>
       </Card>
+
+      {trips.length > 0 && <p className="text-center text-xs text-muted-foreground">Showing {plural(trips.length, "trip")}</p>}
 
       {!done && (
         <div className="flex justify-center">
