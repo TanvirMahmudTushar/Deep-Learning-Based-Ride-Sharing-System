@@ -143,7 +143,7 @@ export function OverviewTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }
                     </span>
                   </div>
                   <div className="h-2 rounded-full bg-muted" aria-hidden>
-                    <div className="h-2 rounded-full" style={{ width: `${pct}%`, background: VEHICLE_COLOR[vt] }} />
+                    <div className="h-2 rounded-full transition-[width] duration-500" style={{ width: `${pct}%`, background: VEHICLE_COLOR[vt] }} />
                   </div>
                 </div>
               );
