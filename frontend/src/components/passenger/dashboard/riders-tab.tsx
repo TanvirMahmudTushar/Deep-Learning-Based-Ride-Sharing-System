@@ -57,7 +57,7 @@ export function RidersTab() {
 
   if (!data) {
     return (
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid gap-4 md:grid-cols-2" aria-busy="true">
         <Skeleton className="h-48" />
         <Skeleton className="h-48" />
       </div>
