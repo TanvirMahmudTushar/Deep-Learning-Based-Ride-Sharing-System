@@ -69,7 +69,7 @@ export function RidersTab() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Heart className="size-4 fill-rose-500 text-rose-500" /> Favourite riders <CountBadge n={data.favourites.length} />
+            <Heart aria-hidden className="size-4 fill-rose-500 text-rose-500" /> Favourite riders <CountBadge n={data.favourites.length} />
           </CardTitle>
           <CardDescription>When a favourite is nearby and free, they get your ride request first.</CardDescription>
         </CardHeader>
