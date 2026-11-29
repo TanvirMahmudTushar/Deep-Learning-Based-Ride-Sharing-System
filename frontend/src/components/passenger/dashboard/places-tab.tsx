@@ -47,6 +47,7 @@ export function PlacesTab() {
     try {
       await api(`/api/passenger/places/${p.id}`, { method: "DELETE" });
       await mutate();
+      toast.success(`Deleted "${p.label}"`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not delete place");
     }
