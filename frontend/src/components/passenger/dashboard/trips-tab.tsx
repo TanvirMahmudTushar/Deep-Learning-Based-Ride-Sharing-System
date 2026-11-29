@@ -22,7 +22,7 @@ type TripFilter = "all" | "completed" | "cancelled";
 export function TripsTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }) {
   const [filter, setFilter] = useState<TripFilter>("all");
   const statusParam = filter === "all" ? "" : `&status_filter=${filter}`;
-  const { data, size, setSize, isValidating } = useSWRInfinite<Trip[]>(
+  const { data, error, size, setSize, isValidating, mutate } = useSWRInfinite<Trip[]>(
     (index, previous: Trip[] | null) => (previous && previous.length < PAGE ? null : `/api/trips?limit=${PAGE}&offset=${index * PAGE}${statusParam}`),
     fetcher,
   );
@@ -78,7 +78,7 @@ export function TripsTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }) {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {!data && (
+            {!data && !error && (
               <TableRow>
                 <TableCell colSpan={COLUMN_COUNT} className="py-8 text-center text-muted-foreground">
                   Loading trips…
@@ -134,9 +134,18 @@ export function TripsTab({ onOpenTrip }: { onOpenTrip: (id: string) => void }) {
         </Table>
       </Card>
 
+      {error && (
+        <p className="text-center text-sm text-destructive">
+          Could not load your trips.{" "}
+          <Button variant="link" size="sm" className="h-auto p-0" onClick={() => void mutate()}>
+            Try again
+          </Button>
+        </p>
+      )}
+
       {trips.length > 0 && <p className="text-center text-xs text-muted-foreground">Showing {plural(trips.length, "trip")}</p>}
 
-      {!done && (
+      {!done && !error && (
         <div className="flex justify-center">
           <Button variant="outline" onClick={() => setSize(size + 1)} disabled={isValidating}>
             {isValidating && <Loader2 className="animate-spin" />} {data ? "Load more" : "Loading…"}
