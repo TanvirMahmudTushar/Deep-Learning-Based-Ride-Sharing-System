@@ -74,7 +74,7 @@ export function ReviewsTab({ onOpenTrip }: { onOpenTrip: (id: string) => void })
           </div>
           <div className="flex items-center justify-between text-xs text-muted-foreground">
             <VehicleTag type={r.vehicle_type} className="text-xs" />
-            {r.rider_name && <span>Rider: {r.rider_name}</span>}
+            {r.rider_name && <span className="truncate">Rider: {r.rider_name}</span>}
           </div>
         </Card>
       ))}
