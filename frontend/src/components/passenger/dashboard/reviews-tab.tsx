@@ -60,7 +60,7 @@ export function ReviewsTab({ onOpenTrip }: { onOpenTrip: (id: string) => void })
               onOpenTrip(r.trip_id);
             }
           }}
-          className="cursor-pointer gap-2 p-4 transition-colors hover:bg-accent/30"
+          className="cursor-pointer gap-2 p-4 transition-colors outline-none hover:bg-accent/30 focus-visible:ring-2 focus-visible:ring-ring"
         >
           <div className="flex items-center justify-between gap-2">
             <Stars n={r.stars} />
