@@ -4,6 +4,7 @@ import { ShieldAlert } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { RatingText, TripStatusBadge, VehicleTag } from "@/components/ride-bits";
 import { formatDateTime, formatKm, formatTaka } from "@/lib/format";
+import { riderDateTime, riderKm, riderTripStatusLabel, riderVehicleLabel, useRiderLang } from "@/lib/rider-i18n";
 import { cn } from "@/lib/utils";
 import type { Trip } from "@/lib/types";
 
@@ -12,13 +13,17 @@ export function TripHistory({
   empty,
   onSelect,
   showPeople = false,
+  riderLocale = false,
 }: {
   trips: Trip[] | undefined;
   empty: string;
   onSelect?: (trip: Trip) => void;
   /** Show the passenger and rider names, for staff. */
   showPeople?: boolean;
+  riderLocale?: boolean;
 }) {
+  const { isBn } = useRiderLang();
+  const bn = riderLocale && isBn;
   if (!trips) {
     return (
       <div className="space-y-2">
@@ -42,8 +47,8 @@ export function TripHistory({
           role={onSelect ? "button" : undefined}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-muted-foreground">{formatDateTime(t.requested_at)}</span>
-            <TripStatusBadge status={t.status} />
+            <span className="text-xs text-muted-foreground">{bn ? riderDateTime(t.requested_at, "bn") : formatDateTime(t.requested_at)}</span>
+            <TripStatusBadge status={t.status} label={bn ? riderTripStatusLabel(t.status, "bn") : undefined} />
           </div>
           <div className="truncate">
             {t.pickup_address} <span className="text-muted-foreground">→</span> {t.drop_address}
@@ -56,12 +61,12 @@ export function TripHistory({
           )}
           <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
             <span className="flex items-center gap-3">
-              <VehicleTag type={t.vehicle_type} className="text-xs" />
-              {formatKm(t.distance_km)}
-              {t.rating != null && <RatingText rating={t.rating} />}
+              <VehicleTag type={t.vehicle_type} label={bn ? riderVehicleLabel(t.vehicle_type, "bn") : undefined} className="text-xs" />
+              {bn ? riderKm(t.distance_km, "bn") : formatKm(t.distance_km)}
+              {t.rating != null && <RatingText rating={t.rating} newLabel={bn ? "নতুন" : "New"} />}
               {t.has_alert && (
                 <span className="inline-flex items-center gap-1 text-amber-300">
-                  <ShieldAlert className="size-3.5" /> Alert
+                  <ShieldAlert className="size-3.5" /> {bn ? "সতর্কতা" : "Alert"}
                 </span>
               )}
             </span>

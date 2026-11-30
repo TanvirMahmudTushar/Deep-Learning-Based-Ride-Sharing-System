@@ -17,8 +17,9 @@ import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
 import { SPRING_UI } from "@/components/ui/motion";
 import { api } from "@/lib/api";
-import { formatKm, formatMinutes, formatTaka } from "@/lib/format";
+import { formatTaka } from "@/lib/format";
 import { haversineKm } from "@/lib/geo";
+import { riderKm, riderMinutes, riderTripStatusLabel, riderVehicleLabel, translateRiderError, useRiderLang } from "@/lib/rider-i18n";
 import { cn } from "@/lib/utils";
 import type { LatLng, Offer, RiderMe, Trip } from "@/lib/types";
 
@@ -36,12 +37,14 @@ function useNow(intervalMs: number) {
 }
 
 export async function run(action: () => Promise<unknown>, success?: string) {
+  const lang = typeof window !== "undefined" && window.localStorage.getItem("cholo:rider-lang") === "bn" ? "bn" : "en";
   try {
     await action();
     if (success) toast.success(success);
     return true;
   } catch (e) {
-    toast.error(e instanceof Error ? e.message : "Something went wrong");
+    const msg = e instanceof Error ? e.message : "Something went wrong";
+    toast.error(translateRiderError(msg, lang));
     return false;
   }
 }
@@ -65,6 +68,7 @@ export function OfferCard({
   onDone: () => void;
   className?: string;
 }) {
+  const { lang, tx } = useRiderLang();
   const now = useNow(500);
   const [busy, setBusy] = useState<"accept" | "decline" | null>(null);
   const expiredFired = useRef(false);
@@ -100,7 +104,9 @@ export function OfferCard({
     setBusy(kind);
     await run(
       () => api(`/api/rider/offers/${t.id}/${kind}`, { method: "POST" }),
-      kind === "accept" ? "Trip accepted. Head to the pickup." : "Request rejected",
+      kind === "accept"
+        ? tx("Trip accepted. Head to the pickup.", "ট্রিপ গৃহীত হয়েছে। পিকআপে রওনা দিন।")
+        : tx("Request rejected", "অনুরোধ বাতিল করা হয়েছে"),
     );
     setBusy(null);
     onDone();
@@ -110,13 +116,22 @@ export function OfferCard({
     <div className={cn("space-y-3 rounded-2xl border border-ring/60 bg-background/95 p-4 shadow-2xl backdrop-blur-md", className)}>
       {/* Top countdown & vehicle row */}
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="size-2 animate-pulse rounded-full bg-emerald-400" />
-          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Incoming request</span>
-          {me.vehicle && <VehicleTag type={me.vehicle.vehicle_type} className="text-xs" />}
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="size-2 shrink-0 animate-pulse rounded-full bg-emerald-400" />
+          <span className="truncate text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            {tx("Incoming request", "নতুন অনুরোধ")}
+          </span>
+          {me.vehicle && (
+            <VehicleTag
+              type={me.vehicle.vehicle_type}
+              label={riderVehicleLabel(me.vehicle.vehicle_type, lang)}
+              className="shrink-0 text-xs"
+            />
+          )}
         </div>
-        <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs font-semibold tabular-nums">
-          <Clock className="size-3" /> {Math.ceil(left)}s
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs font-semibold tabular-nums">
+          <Clock className="size-3" /> {Math.ceil(left)}
+          {tx("s", "সে.")}
         </span>
       </div>
       <Progress value={progressPct} className="h-1.5" />
@@ -133,13 +148,13 @@ export function OfferCard({
             <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
               <span className="inline-flex items-center gap-1 text-foreground">
                 <Star className="size-3.5 fill-amber-300 text-amber-300" aria-hidden />
-                {t.passenger_rating != null ? t.passenger_rating.toFixed(1) : "New passenger"}
+                {t.passenger_rating != null ? t.passenger_rating.toFixed(1) : tx("New passenger", "নতুন যাত্রী")}
                 {t.passenger_rating_count ? <span className="text-muted-foreground">({t.passenger_rating_count})</span> : null}
               </span>
               <span>·</span>
               <span className="tabular-nums">
-                {formatKm(offer.pickup_distance_km)} away
-                {t.pickup_eta_min != null ? ` · ~${formatMinutes(t.pickup_eta_min)}` : ""}
+                {riderKm(offer.pickup_distance_km, lang)} {tx("away", "দূরে")}
+                {t.pickup_eta_min != null ? ` · ~${riderMinutes(t.pickup_eta_min, lang)}` : ""}
               </span>
             </div>
           </div>
@@ -148,9 +163,11 @@ export function OfferCard({
           <div className="text-3xl font-bold leading-none tracking-tight tabular-nums">{formatTaka(t.fare_estimate)}</div>
           <div className="mt-1 text-[11px] text-muted-foreground">
             {offer.estimated_earning != null ? (
-              <span className="font-medium text-emerald-400">Net {formatTaka(offer.estimated_earning)}</span>
+              <span className="font-medium text-emerald-400">
+                {tx("Net", "নিট")} {formatTaka(offer.estimated_earning)}
+              </span>
             ) : (
-              <span>Gross cash</span>
+              <span>{tx("Gross cash", "মোট নগদ")}</span>
             )}
           </div>
         </div>
@@ -159,21 +176,23 @@ export function OfferCard({
       {/* Trip distance, duration ETA, fee & adjustment summary */}
       <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
         <span className="rounded-md bg-muted px-2 py-0.5 tabular-nums text-foreground">
-          Trip {formatKm(t.distance_km)} · ~{formatMinutes(t.predicted_eta_min)}
+          {tx("Trip", "ট্রিপ")} {riderKm(t.distance_km, lang)} · ~{riderMinutes(t.predicted_eta_min, lang)}
         </span>
         {offer.commission_pct != null && (
           <span className="rounded-md bg-muted px-2 py-0.5 tabular-nums">
-            Fee {offer.commission_pct}%
+            {tx("Fee", "ফি")} {offer.commission_pct}%
           </span>
         )}
         {t.price_multiplier > 1 && (
           <span className="rounded-md bg-amber-500/15 px-2 py-0.5 font-medium text-amber-300 tabular-nums">
-            {t.price_multiplier}x surge
+            {t.price_multiplier}x {tx("surge", "সার্জ")}
           </span>
         )}
         {!!t.fee_adjustment && (
           <span className="rounded-md bg-sky-500/15 px-2 py-0.5 font-medium text-sky-300 tabular-nums">
-            {t.fee_adjustment > 0 ? `+${formatTaka(t.fee_adjustment)} carried fee` : `${formatTaka(t.fee_adjustment)} credit`}
+            {t.fee_adjustment > 0
+              ? `+${formatTaka(t.fee_adjustment)} ${tx("carried fee", "পূর্ববর্তী ফি")}`
+              : `${formatTaka(t.fee_adjustment)} ${tx("credit", "ক্রেডিট")}`}
           </span>
         )}
       </div>
@@ -183,14 +202,14 @@ export function OfferCard({
         <div className="flex items-start gap-2">
           <span className="mt-1.5 size-2 shrink-0 rounded-full bg-foreground" />
           <div className="min-w-0 flex-1">
-            <span className="text-[11px] text-muted-foreground">Pickup · </span>
+            <span className="text-[11px] text-muted-foreground">{tx("Pickup", "পিকআপ")} · </span>
             <span className="font-medium">{t.pickup_address}</span>
           </div>
         </div>
         <div className="flex items-start gap-2">
           <span className="mt-1.5 size-2 shrink-0 rounded-full border-2 border-foreground" />
           <div className="min-w-0 flex-1">
-            <span className="text-[11px] text-muted-foreground">Destination · </span>
+            <span className="text-[11px] text-muted-foreground">{tx("Destination", "গন্তব্য")} · </span>
             <span className="font-medium">{t.drop_address}</span>
           </div>
         </div>
@@ -207,7 +226,7 @@ export function OfferCard({
             className="h-12 w-full border-red-400/40 text-red-300 hover:bg-red-500/15 hover:text-red-200"
             onClick={() => respond("decline")}
           >
-            {busy === "decline" ? <Loader2 className="animate-spin" /> : <X className="size-4" />} Reject
+            {busy === "decline" ? <Loader2 className="animate-spin" /> : <X className="size-4" />} {tx("Reject", "বাতিল")}
           </Button>
         </motion.div>
         <motion.div whileTap={{ scale: 0.97 }} whileHover={{ y: -1 }} transition={SPRING_UI}>
@@ -218,7 +237,7 @@ export function OfferCard({
             className="h-12 w-full bg-emerald-500 font-semibold text-emerald-950 hover:bg-emerald-400"
             onClick={() => respond("accept")}
           >
-            {busy === "accept" ? <Loader2 className="animate-spin" /> : <Check className="size-4" />} Accept
+            {busy === "accept" ? <Loader2 className="animate-spin" /> : <Check className="size-4" />} {tx("Accept", "গ্রহণ করুন")}
           </Button>
         </motion.div>
       </div>
@@ -237,6 +256,7 @@ export function ActiveTripCard({
   canAutoDrive: boolean;
   onChanged: () => void;
 }) {
+  const { lang, isBn, tx } = useRiderLang();
   const [busy, setBusy] = useState(false);
   const [confirmFar, setConfirmFar] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -279,14 +299,15 @@ export function ActiveTripCard({
       });
       toast.success(
         safetyKind === "rider_sos"
-          ? "Emergency SOS sent to Support."
-          : "Traffic-stop check-in logged with Support.",
+          ? tx("Emergency SOS sent to Support.", "সাপোর্টে জরুরি SOS পাঠানো হয়েছে।")
+          : tx("Traffic-stop check-in logged with Support.", "ট্রাফিক-স্টপ চেক-ইন সাপোর্টে নথিভুক্ত হয়েছে।"),
       );
       setSafetyOpen(false);
       setSafetyNote("");
       onChanged();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not send safety alert");
+      const msg = e instanceof Error ? e.message : "Could not send safety alert";
+      toast.error(translateRiderError(msg, lang));
     } finally {
       setSafetyBusy(false);
     }
@@ -304,7 +325,8 @@ export function ActiveTripCard({
       toast.success(success);
       onChanged();
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "Something went wrong";
+      const raw = e instanceof Error ? e.message : "Something went wrong";
+      const msg = translateRiderError(raw, lang);
       setActionError(msg);
       toast.error(msg);
     } finally {
@@ -319,11 +341,11 @@ export function ActiveTripCard({
       return;
     }
     if (stage === "to_pickup") {
-      void act("arrived", "Arrived at pickup. Passenger notified.");
+      void act("arrived", tx("Arrived at pickup. Passenger notified.", "পিকআপে পৌঁছেছেন। যাত্রীকে জানানো হয়েছে।"));
     } else if (stage === "at_pickup") {
-      void act("start", "Trip started. Heading to destination.");
+      void act("start", tx("Trip started. Heading to destination.", "ট্রিপ শুরু হয়েছে। গন্তব্যের দিকে এগিয়ে যান।"));
     } else if (stage === "ongoing") {
-      void act("complete", "Trip completed. Collect the cash.");
+      void act("complete", tx("Trip completed. Collect the cash.", "ট্রিপ সম্পন্ন হয়েছে। নগদ অর্থ বুঝে নিন।"));
     }
   }
 
@@ -344,7 +366,7 @@ export function ActiveTripCard({
       <div className="grid grid-cols-3 gap-1.5 text-center text-[11px] sm:text-xs">
         <div
           className={cn(
-            "flex items-center justify-center whitespace-nowrap rounded-lg border px-1.5 py-1.5 transition-all",
+            "flex items-center justify-center truncate rounded-lg border px-1.5 py-1.5 transition-all",
             stage === "to_pickup"
               ? "bg-primary/10 border-primary font-semibold text-primary shadow-xs"
               : trip.arrived_at || stage === "ongoing"
@@ -352,11 +374,11 @@ export function ActiveTripCard({
                 : "border-border/60 text-muted-foreground"
           )}
         >
-          1. To Pickup
+          {tx("1. To Pickup", "১. পিকআপে")}
         </div>
         <div
           className={cn(
-            "flex items-center justify-center whitespace-nowrap rounded-lg border px-1.5 py-1.5 transition-all",
+            "flex items-center justify-center truncate rounded-lg border px-1.5 py-1.5 transition-all",
             stage === "at_pickup"
               ? "bg-emerald-500/15 border-emerald-500 font-semibold text-emerald-400 shadow-xs"
               : stage === "ongoing"
@@ -364,17 +386,17 @@ export function ActiveTripCard({
                 : "border-border/60 text-muted-foreground"
           )}
         >
-          2. At Pickup
+          {tx("2. At Pickup", "২. উপস্থিত")}
         </div>
         <div
           className={cn(
-            "flex items-center justify-center whitespace-nowrap rounded-lg border px-1.5 py-1.5 transition-all",
+            "flex items-center justify-center truncate rounded-lg border px-1.5 py-1.5 transition-all",
             stage === "ongoing"
               ? "bg-primary/10 border-primary font-semibold text-primary shadow-xs"
               : "border-border/60 text-muted-foreground"
           )}
         >
-          3. On Trip
+          {tx("3. On Trip", "৩. যাত্রায়")}
         </div>
       </div>
 
@@ -383,19 +405,23 @@ export function ActiveTripCard({
           status={trip.status}
           label={
             stage === "to_pickup"
-              ? "Heading to pickup"
+              ? tx("Heading to pickup", "পিকআপের পথে")
               : stage === "at_pickup"
-                ? "At pickup"
+                ? tx("At pickup", "পিকআপে পৌঁছেছেন")
                 : stage === "ongoing"
-                  ? "Trip in progress"
-                  : undefined
+                  ? tx("Trip in progress", "ট্রিপ চলছে")
+                  : riderTripStatusLabel(trip.status, lang)
           }
         />
         <span className="text-right">
-          <span className="block font-semibold tabular-nums text-base">{formatTaka(Math.max(0, trip.fare_estimate + (trip.fee_adjustment ?? 0)))} cash</span>
+          <span className="block font-semibold tabular-nums text-base">
+            {formatTaka(Math.max(0, trip.fare_estimate + (trip.fee_adjustment ?? 0)))} {tx("cash", "নগদ")}
+          </span>
           {!!trip.fee_adjustment && (
             <span className="block text-xs text-muted-foreground">
-              {trip.fee_adjustment > 0 ? `incl. ${formatTaka(trip.fee_adjustment)} earlier fee` : `after ${formatTaka(-trip.fee_adjustment)} credit`}
+              {trip.fee_adjustment > 0
+                ? `${tx("incl.", "সহ")} ${formatTaka(trip.fee_adjustment)} ${tx("earlier fee", "পূর্ববর্তী ফি")}`
+                : `${tx("after", "বাদে")} ${formatTaka(-trip.fee_adjustment)} ${tx("credit", "ক্রেডিট")}`}
             </span>
           )}
         </span>
@@ -409,7 +435,7 @@ export function ActiveTripCard({
             <AvatarFallback className="text-xs font-semibold">{initials(trip.passenger_name)}</AvatarFallback>
           </Avatar>
           <div className="min-w-0">
-            <div className="truncate text-xs text-muted-foreground">Passenger</div>
+            <div className="truncate text-xs text-muted-foreground">{tx("Passenger", "যাত্রী")}</div>
             <div className="truncate font-medium">{trip.passenger_name}</div>
           </div>
         </div>
@@ -428,12 +454,16 @@ export function ActiveTripCard({
             }}
           >
             <ShieldAlert className="size-3.5" />
-            {trip.rider_sos_active ? "SOS Sent" : trip.traffic_stop_active ? "Checked in" : "SOS"}
+            {trip.rider_sos_active
+              ? tx("SOS Sent", "SOS পাঠানো হয়েছে")
+              : trip.traffic_stop_active
+                ? tx("Checked in", "চেক-ইন হয়েছে")
+                : tx("SOS", "জরুরি")}
           </Button>
           {trip.passenger_phone && (
             <motion.div whileTap={{ scale: 0.97 }} whileHover={{ y: -1 }} transition={SPRING_UI}>
               <Button variant="outline" size="icon" className="size-9 rounded-full" asChild>
-                <a href={`tel:${trip.passenger_phone}`} aria-label="Call passenger">
+                <a href={`tel:${trip.passenger_phone}`} aria-label={tx("Call passenger", "যাত্রীকে কল করুন")}>
                   <Phone className="size-4" />
                 </a>
               </Button>
@@ -444,27 +474,35 @@ export function ActiveTripCard({
 
       {/* Route & Navigation Target Card */}
       <div className="space-y-2 rounded-xl bg-muted/50 p-3.5 text-sm">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            {stage === "ongoing" ? "Destination Drop-off" : stage === "at_pickup" ? "Pickup Point (Arrived)" : "Go to Pickup"}
+            {stage === "ongoing"
+              ? tx("Destination Drop-off", "গন্তব্য (ড্রপ-অফ)")
+              : stage === "at_pickup"
+                ? tx("Pickup Point (Arrived)", "পিকআপ পয়েন্ট (উপস্থিত)")
+                : tx("Go to Pickup", "পিকআপে যান")}
           </span>
-          <span className="text-xs font-medium tabular-nums text-foreground">
-            {distanceKm != null ? `${formatKm(distanceKm)} away` : "Locating…"}
-            {etaDisplay != null ? ` · ~${formatMinutes(etaDisplay)}` : ""}
+          <span className="shrink-0 text-xs font-medium tabular-nums text-foreground">
+            {distanceKm != null ? `${riderKm(distanceKm, lang)} ${tx("away", "দূরে")}` : tx("Locating…", "অবস্থান নির্ণয় হচ্ছে…")}
+            {etaDisplay != null ? ` · ~${riderMinutes(etaDisplay, lang)}` : ""}
           </span>
         </div>
         <div className="space-y-1.5">
           <div className={cn("flex items-start gap-2", stage === "ongoing" ? "text-xs text-muted-foreground" : "text-sm font-medium text-foreground")}>
             <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", stage === "ongoing" ? "bg-muted-foreground/50" : "bg-foreground")} />
             <span className="min-w-0 leading-snug">
-              <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground mr-1.5">Pickup</span>
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground mr-1.5">
+                {tx("Pickup", "পিকআপ")}
+              </span>
               {trip.pickup_address}
             </span>
           </div>
           <div className={cn("flex items-start gap-2", stage === "ongoing" ? "text-sm font-medium text-foreground" : "text-xs text-muted-foreground")}>
             <MapPin className={cn("mt-0.5 size-3.5 shrink-0", stage === "ongoing" ? "text-primary" : "text-muted-foreground")} />
             <span className="min-w-0 leading-snug">
-              <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground mr-1.5">Drop-off</span>
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground mr-1.5">
+                {tx("Drop-off", "গন্তব্য")}
+              </span>
               {trip.drop_address}
             </span>
           </div>
@@ -481,7 +519,7 @@ export function ActiveTripCard({
             transition={SPRING_UI}
             className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-background border px-3 py-2 text-xs font-semibold shadow-xs hover:bg-muted"
           >
-            <Navigation2 className="size-3.5 text-primary" /> Navigate (Google Maps)
+            <Navigation2 className="size-3.5 text-primary" /> {tx("Navigate (Google Maps)", "গুগল ম্যাপে দিকনির্দেশ")}
           </motion.a>
           <motion.a
             href={osmNavUrl}
@@ -491,7 +529,7 @@ export function ActiveTripCard({
             whileTap={{ scale: 0.97 }}
             transition={SPRING_UI}
             className="inline-flex items-center justify-center gap-1 rounded-lg bg-background border px-2.5 py-2 text-xs text-muted-foreground hover:bg-muted"
-            title="OpenStreetMap directions"
+            title={tx("OpenStreetMap directions", "ওপেনস্ট্রিটম্যাপ দিকনির্দেশ")}
           >
             OSM <ExternalLink className="size-3" />
           </motion.a>
@@ -500,7 +538,7 @@ export function ActiveTripCard({
         {stage === "at_pickup" && (
           <div className="mt-1 flex items-center gap-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 p-2 text-xs text-emerald-400">
             <Check className="size-4 shrink-0" />
-            <span>You&apos;re at pickup! Passenger has been notified.</span>
+            <span>{tx("You're at pickup! Passenger has been notified.", "আপনি পিকআপে পৌঁছেছেন! যাত্রীকে জানানো হয়েছে।")}</span>
           </div>
         )}
       </div>
@@ -510,8 +548,13 @@ export function ActiveTripCard({
       {trip.has_alert && (
         <Alert variant="destructive">
           <ShieldAlert />
-          <AlertTitle>Safety check raised</AlertTitle>
-          <AlertDescription>Your route or stop duration was flagged for review. Please proceed safely along the route.</AlertDescription>
+          <AlertTitle>{tx("Safety check raised", "নিরাপত্তা যাচাই সতর্কতা")}</AlertTitle>
+          <AlertDescription>
+            {tx(
+              "Your route or stop duration was flagged for review. Please proceed safely along the route.",
+              "আপনার রুট বা যাত্রাবিরতির সময় পর্যালোচনার জন্য চিহ্নিত হয়েছে। অনুগ্রহ করে নিরাপদ পথে এগিয়ে যান।",
+            )}
+          </AlertDescription>
         </Alert>
       )}
 
@@ -519,15 +562,21 @@ export function ActiveTripCard({
         <div className="flex items-center justify-between gap-3 rounded-lg border border-dashed p-3">
           <div>
             <Label htmlFor="auto-drive" className="text-sm font-medium">
-              Auto-drive (demo simulator)
+              {tx("Auto-drive (demo simulator)", "অটো-ড্রাইভ (ডেমো সিমুলেটর)")}
             </Label>
-            <p className="text-xs text-muted-foreground">{trip.auto_drive ? "The simulator is driving the route." : "Let the simulator drive this trip."}</p>
+            <p className="text-xs text-muted-foreground">
+              {trip.auto_drive
+                ? tx("The simulator is driving the route.", "সিমুলেটর রুট অনুযায়ী গাড়ি চালাচ্ছে।")
+                : tx("Let the simulator drive this trip.", "সিমুলেটরকে এই ট্রিপটি চালাতে দিন।")}
+            </p>
           </div>
           <Switch
             id="auto-drive"
             checked={trip.auto_drive}
             disabled={busy}
-            onCheckedChange={(v) => act("auto-drive", v ? "Auto-drive on" : "Auto-drive off", { enabled: v })}
+            onCheckedChange={(v) =>
+              act("auto-drive", v ? tx("Auto-drive on", "অটো-ড্রাইভ চালু") : tx("Auto-drive off", "অটো-ড্রাইভ বন্ধ"), { enabled: v })
+            }
           />
         </div>
       )}
@@ -540,7 +589,9 @@ export function ActiveTripCard({
 
       {confirmFar && (
         <p className="text-xs font-medium text-amber-300">
-          You are {formatKm(distanceKm)} from the {stage === "ongoing" ? "drop-off" : "pickup"}. Tap again to confirm.
+          {isBn
+            ? `আপনি ${stage === "ongoing" ? "গন্তব্য" : "পিকআপ"} থেকে ${riderKm(distanceKm, lang)} দূরে আছেন। নিশ্চিত করতে আবার ট্যাপ করুন।`
+            : `You are ${riderKm(distanceKm, lang)} from the ${stage === "ongoing" ? "drop-off" : "pickup"}. Tap again to confirm.`}
         </p>
       )}
 
@@ -555,7 +606,7 @@ export function ActiveTripCard({
               className="h-12 w-full font-medium"
               onClick={() => setCancelOpen(true)}
             >
-              Cancel
+              {tx("Cancel", "বাতিল")}
             </Button>
           </motion.div>
         )}
@@ -582,17 +633,17 @@ export function ActiveTripCard({
             ) : stage === "to_pickup" ? (
               <>
                 <MapPin className="size-5 mr-1.5" />
-                {confirmFar ? "Confirm Arrival" : "I Have Arrived"}
+                {confirmFar ? tx("Confirm Arrival", "পৌঁছানো নিশ্চিত করুন") : tx("I Have Arrived", "পিকআপে পৌঁছেছি")}
               </>
             ) : stage === "at_pickup" ? (
               <>
                 <Navigation className="size-5 mr-1.5" />
-                {confirmFar ? "Confirm Start" : "Start Trip"}
+                {confirmFar ? tx("Confirm Start", "শুরু নিশ্চিত করুন") : tx("Start Trip", "যাত্রা শুরু করুন")}
               </>
             ) : (
               <>
                 <Check className="size-5 mr-1.5" />
-                {confirmFar ? "Confirm Complete" : "Complete Trip"}
+                {confirmFar ? tx("Confirm Complete", "সমাপ্তি নিশ্চিত করুন") : tx("Complete Trip", "ট্রিপ শেষ করুন")}
               </>
             )}
           </Button>
@@ -605,10 +656,13 @@ export function ActiveTripCard({
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base">
               <ShieldAlert className="size-5 text-red-400" />
-              Rider Safety &amp; Check-in
+              {tx("Rider Safety & Check-in", "রাইডার নিরাপত্তা ও চেক-ইন")}
             </DialogTitle>
             <DialogDescription className="text-xs">
-              Send an immediate alert with your live GPS coordinates to Support.
+              {tx(
+                "Send an immediate alert with your live GPS coordinates to Support.",
+                "আপনার লাইভ জিপিএস অবস্থানসহ সাপোর্টে তাৎক্ষণিক সতর্কতা পাঠান।",
+              )}
             </DialogDescription>
           </DialogHeader>
 
@@ -624,9 +678,12 @@ export function ActiveTripCard({
                     : "border-border bg-card hover:bg-muted/40",
                 )}
               >
-                <div className="text-sm font-semibold text-red-300">Emergency SOS</div>
+                <div className="text-sm font-semibold text-red-300">{tx("Emergency SOS", "জরুরি SOS")}</div>
                 <div className="text-xs text-muted-foreground">
-                  Critical safety alert. Escalates immediately to Support &amp; Admins.
+                  {tx(
+                    "Critical safety alert. Escalates immediately to Support & Admins.",
+                    "গুরুতর নিরাপত্তা সতর্কতা। সাথে সাথে সাপোর্ট ও অ্যাডমিনের কাছে পৌঁছাবে।",
+                  )}
                 </div>
               </button>
               <button
@@ -639,30 +696,35 @@ export function ActiveTripCard({
                     : "border-border bg-card hover:bg-muted/40",
                 )}
               >
-                <div className="text-sm font-semibold text-amber-300">Traffic / Police Stop Check-in</div>
+                <div className="text-sm font-semibold text-amber-300">
+                  {tx("Traffic / Police Stop Check-in", "ট্রাফিক / পুলিশ স্টপ চেক-ইন")}
+                </div>
                 <div className="text-xs text-muted-foreground">
-                  Logs your location and stop status with Support during the trip.
+                  {tx(
+                    "Logs your location and stop status with Support during the trip.",
+                    "ট্রিপ চলাকালীন আপনার অবস্থান ও থামার তথ্য সাপোর্টে নথিভুক্ত করে।",
+                  )}
                 </div>
               </button>
             </div>
 
             <div className="space-y-1.5">
               <Label htmlFor="rider-safety-note" className="text-xs">
-                Optional note
+                {tx("Optional note", "মন্তব্য (ঐচ্ছিক)")}
               </Label>
               <Input
                 id="rider-safety-note"
                 value={safetyNote}
                 onChange={(e) => setSafetyNote(e.target.value)}
                 maxLength={300}
-                placeholder="Brief details (optional)..."
+                placeholder={tx("Brief details (optional)...", "সংক্ষিপ্ত বিবরণ (ঐচ্ছিক)...")}
               />
             </div>
           </div>
 
           <DialogFooter className="gap-2 sm:gap-0">
             <Button type="button" variant="outline" onClick={() => setSafetyOpen(false)} disabled={safetyBusy}>
-              Cancel
+              {tx("Cancel", "বাতিল")}
             </Button>
             <Button
               type="button"
@@ -671,7 +733,9 @@ export function ActiveTripCard({
               onClick={() => void submitSafety()}
             >
               {safetyBusy && <Loader2 className="size-4 animate-spin" />}
-              {safetyKind === "rider_sos" ? "Confirm & Send SOS" : "Confirm Check-in"}
+              {safetyKind === "rider_sos"
+                ? tx("Confirm & Send SOS", "SOS পাঠানো নিশ্চিত করুন")
+                : tx("Confirm Check-in", "চেক-ইন নিশ্চিত করুন")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -682,21 +746,29 @@ export function ActiveTripCard({
 
 export function CollectCard({ trip, onDone }: { trip: Trip; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
+  const { isBn, tx } = useRiderLang();
   const p = trip.payment!;
   return (
     <div className="space-y-3 rounded-xl border border-emerald-400/40 bg-emerald-400/5 p-4">
       <div className="flex items-center gap-2 font-medium">
-        <Banknote className="size-5 text-emerald-300" /> Collect cash from {trip.passenger_name}
+        <Banknote className="size-5 text-emerald-300" />{" "}
+        {isBn ? `${trip.passenger_name}-এর কাছ থেকে নগদ বুঝে নিন` : `Collect cash from ${trip.passenger_name}`}
       </div>
       <div className="text-3xl font-semibold tabular-nums">{formatTaka(p.amount)}</div>
       <p className="text-xs text-muted-foreground">
-        Your earning {formatTaka(p.rider_earning)} · platform commission {formatTaka(p.commission)} (settled later)
+        {isBn
+          ? `আপনার আয় ${formatTaka(p.rider_earning)} · প্ল্যাটফর্ম কমিশন ${formatTaka(p.commission)} (পরে সমন্বয় হবে)`
+          : `Your earning ${formatTaka(p.rider_earning)} · platform commission ${formatTaka(p.commission)} (settled later)`}
       </p>
       {!!trip.fee_adjustment && (
         <p className="text-xs text-muted-foreground">
           {trip.fee_adjustment > 0
-            ? `Includes a ${formatTaka(trip.fee_adjustment)} late-cancellation fee from the passenger's earlier ride. It goes to the platform, not your earning.`
-            : `The passenger had a ${formatTaka(-trip.fee_adjustment)} credit. The platform covers it, so your earning is unchanged.`}
+            ? isBn
+              ? `যাত্রীর আগের ট্রিপের বিলম্বে বাতিল ফি ${formatTaka(trip.fee_adjustment)} যুক্ত আছে। এটি প্ল্যাটফর্ম পাবে।`
+              : `Includes a ${formatTaka(trip.fee_adjustment)} late-cancellation fee from the passenger's earlier ride. It goes to the platform, not your earning.`
+            : isBn
+              ? `যাত্রীর ${formatTaka(-trip.fee_adjustment)} ক্রেডিট ছিল। প্ল্যাটফর্ম এটি বহন করবে, আপনার আয় অপরিবর্তিত থাকবে।`
+              : `The passenger had a ${formatTaka(-trip.fee_adjustment)} credit. The platform covers it, so your earning is unchanged.`}
         </p>
       )}
       <motion.div whileTap={{ scale: 0.97 }} whileHover={{ y: -1 }} transition={SPRING_UI}>
@@ -706,12 +778,16 @@ export function CollectCard({ trip, onDone }: { trip: Trip; onDone: () => void }
           disabled={busy}
           onClick={async () => {
             setBusy(true);
-            await run(() => api(`/api/rider/trips/${trip.id}/collect`, { method: "POST" }), "Cash confirmed");
+            await run(
+              () => api(`/api/rider/trips/${trip.id}/collect`, { method: "POST" }),
+              tx("Cash confirmed", "নগদ গ্রহণ নিশ্চিত হয়েছে"),
+            );
             setBusy(false);
             onDone();
           }}
         >
-          {busy ? <Loader2 className="animate-spin" /> : <Check className="mr-1.5 size-5" />} Cash received
+          {busy ? <Loader2 className="animate-spin" /> : <Check className="mr-1.5 size-5" />}{" "}
+          {tx("Cash received", "নগদ বুঝে পেয়েছি")}
         </Button>
       </motion.div>
     </div>

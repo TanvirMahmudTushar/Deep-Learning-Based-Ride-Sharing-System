@@ -15,6 +15,7 @@ import {
   CreditCard,
   Edit2,
   FileCheck2,
+  Globe,
   History,
   IdCard,
   KeyRound,
@@ -30,14 +31,16 @@ import { ChangeVehicleScreen } from "@/components/rider/change-vehicle-screen";
 import { DocumentsScreen } from "@/components/rider/documents-screen";
 import { EarningsScreen } from "@/components/rider/earnings-screen";
 import { EditPersonalDetailsScreen } from "@/components/rider/edit-personal-details-screen";
+import { RiderLanguageToggle } from "@/components/rider/language-toggle";
 import { TripHistory } from "@/components/trip-history";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, fetcher } from "@/lib/api";
-import { formatPercent, formatTaka, VEHICLE_COLOR, plural } from "@/lib/format";
+import { formatPercent, formatTaka, VEHICLE_COLOR } from "@/lib/format";
 import { useNotificationPermission } from "@/lib/notifications";
+import { riderCount, riderVehicleLabel, useRiderLang } from "@/lib/rider-i18n";
 import { useAuthFileUrl } from "@/lib/server";
 import { clearSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
@@ -45,10 +48,10 @@ import type { RiderEarnings, RiderMe, Trip, VehicleChange } from "@/lib/types";
 
 export const OPEN_PROFILE_EVENT = "rider:open-profile";
 
-const STATUS_BADGE: Record<RiderMe["status"], { label: string; className: string }> = {
-  verified: { label: "Active", className: "border-emerald-400/30 bg-emerald-400/10 text-emerald-200" },
-  pending: { label: "Pending verification", className: "border-amber-400/30 bg-amber-400/10 text-amber-200" },
-  suspended: { label: "Suspended", className: "border-red-400/30 bg-red-400/10 text-red-200" },
+const STATUS_BADGE: Record<RiderMe["status"], { label: string; bn: string; className: string }> = {
+  verified: { label: "Active", bn: "সক্রিয়", className: "border-emerald-400/30 bg-emerald-400/10 text-emerald-200" },
+  pending: { label: "Pending verification", bn: "যাচাই অপেক্ষমাণ", className: "border-amber-400/30 bg-amber-400/10 text-amber-200" },
+  suspended: { label: "Suspended", bn: "স্থগিত", className: "border-red-400/30 bg-red-400/10 text-red-200" },
 };
 
 function initials(name: string) {
@@ -99,19 +102,25 @@ function InfoRow({ icon, label, value }: { icon: ReactNode; label: string; value
 
 function NotificationRow() {
   const { permission, request } = useNotificationPermission();
+  const { tx } = useRiderLang();
   if (permission === "unsupported") return null;
   const Icon = permission === "granted" ? BellRing : permission === "denied" ? BellOff : Bell;
-  const text = permission === "granted" ? "On" : permission === "denied" ? "Blocked in browser settings" : "Off";
+  const text =
+    permission === "granted"
+      ? tx("On", "চালু")
+      : permission === "denied"
+        ? tx("Blocked in browser settings", "ব্রাউজার সেটিংসে বন্ধ")
+        : tx("Off", "বন্ধ");
   return (
     <div className="flex items-center gap-3 px-4 py-3">
       <Icon className="size-4 shrink-0 text-muted-foreground" />
       <div className="min-w-0 flex-1">
-        <div className="text-sm font-medium">Trip notifications</div>
+        <div className="text-sm font-medium">{tx("Trip notifications", "ট্রিপ নোটিফিকেশন")}</div>
         <div className="text-xs text-muted-foreground">{text}</div>
       </div>
       {permission === "default" && (
         <Button size="sm" variant="outline" onClick={request}>
-          Turn on
+          {tx("Turn on", "চালু করুন")}
         </Button>
       )}
     </div>
@@ -121,6 +130,7 @@ function NotificationRow() {
 /** Full-screen rider profile. Slides in from the right (right-to-left wipe) over the home screen; vertical scrolling only. */
 export function RiderProfile({ onClose, initialSection }: { onClose: () => void; initialSection?: string }) {
   const router = useRouter();
+  const { lang, isBn, tx } = useRiderLang();
   const [closing, setClosing] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
@@ -180,10 +190,10 @@ export function RiderProfile({ onClose, initialSection }: { onClose: () => void;
       )}
     >
       <header className="flex h-14 shrink-0 items-center gap-2 border-b px-2">
-        <Button variant="ghost" size="icon" onClick={close} aria-label="Back">
+        <Button variant="ghost" size="icon" onClick={close} aria-label={tx("Back", "পেছনে")}>
           <ChevronLeft />
         </Button>
-        <h1 className="text-base font-semibold">Profile</h1>
+        <h1 className="text-base font-semibold">{tx("Profile", "প্রোফাইল")}</h1>
       </header>
 
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-x-none">
@@ -206,13 +216,13 @@ export function RiderProfile({ onClose, initialSection }: { onClose: () => void;
                   <div className="text-xl font-semibold">{me.full_name}</div>
                   {isVerified && (
                     <div className="mt-1 flex flex-wrap items-center justify-center gap-2 text-sm text-muted-foreground">
-                      <RatingText rating={me.rating} count={me.rating_count} />
+                      <RatingText rating={me.rating} count={me.rating_count} newLabel={tx("New", "নতুন")} />
                     </div>
                   )}
                 </div>
                 {isVerified && status && (
                   <Badge variant="outline" className={status.className}>
-                    <ShieldCheck className="size-3" /> {status.label}
+                    <ShieldCheck className="size-3" /> {isBn ? status.bn : status.label}
                   </Badge>
                 )}
               </div>
@@ -220,8 +230,15 @@ export function RiderProfile({ onClose, initialSection }: { onClose: () => void;
               {/* Lifetime Performance Overview (verified riders only) */}
               {isVerified && (
                 <div className="grid grid-cols-2 gap-2">
-                  <Stat label="Total completed" value={plural(me.trips_completed, "trip")} />
-                  <Stat label="Cancel rate" value={formatPercent(me.cancel_rate)} hint="Lower rates rank you higher" />
+                  <Stat
+                    label={tx("Total completed", "মোট সম্পন্ন")}
+                    value={riderCount(me.trips_completed, "trip", "trips", "টি ট্রিপ", lang)}
+                  />
+                  <Stat
+                    label={tx("Cancel rate", "বাতিলের হার")}
+                    value={formatPercent(me.cancel_rate)}
+                    hint={tx("Lower rates rank you higher", "কম হার আপনাকে এগিয়ে রাখে")}
+                  />
                 </div>
               )}
 
@@ -229,7 +246,7 @@ export function RiderProfile({ onClose, initialSection }: { onClose: () => void;
               <Section
                 id="personal"
                 icon={<IdCard />}
-                title="Personal Details"
+                title={tx("Personal Details", "ব্যক্তিগত তথ্য")}
                 action={
                   <Button
                     size="sm"
@@ -237,17 +254,17 @@ export function RiderProfile({ onClose, initialSection }: { onClose: () => void;
                     className="h-8 gap-1.5 text-xs text-primary"
                     onClick={() => setActiveSubscreen("edit-personal")}
                   >
-                    <Edit2 className="size-3.5" /> Edit
+                    <Edit2 className="size-3.5" /> {tx("Edit", "সম্পাদনা")}
                   </Button>
                 }
               >
                 <div className="divide-y rounded-xl border">
-                  <InfoRow icon={<Mail />} label="Email Address" value={me.email} />
-                  <InfoRow icon={<Phone />} label="Phone Number" value={me.phone} />
+                  <InfoRow icon={<Mail />} label={tx("Email Address", "ইমেইল ঠিকানা")} value={me.email} />
+                  <InfoRow icon={<Phone />} label={tx("Phone Number", "ফোন নম্বর")} value={me.phone} />
                   {isVerified && me.license_no && (
                     <InfoRow
                       icon={<IdCard />}
-                      label="Driving Licence Number (Fixed)"
+                      label={tx("Driving Licence Number (Fixed)", "ড্রাইভিং লাইসেন্স নম্বর (অপরিবর্তনীয়)")}
                       value={
                         <span className="flex items-center gap-1.5">
                           {me.license_no}
@@ -265,7 +282,7 @@ export function RiderProfile({ onClose, initialSection }: { onClose: () => void;
                   <Section
                     id="vehicle"
                     icon={me.vehicle ? <VehicleIcon type={me.vehicle.vehicle_type} /> : <Bike />}
-                    title="Vehicle Details"
+                    title={tx("Vehicle Details", "গাড়ির তথ্য")}
                     action={
                       <Button
                         size="sm"
@@ -273,7 +290,7 @@ export function RiderProfile({ onClose, initialSection }: { onClose: () => void;
                         className="h-8 gap-1.5 text-xs"
                         onClick={() => setActiveSubscreen("change-vehicle")}
                       >
-                        <RefreshCw className="size-3.5" /> Change Vehicle
+                        <RefreshCw className="size-3.5" /> {tx("Change Vehicle", "গাড়ি পরিবর্তন")}
                       </Button>
                     }
                   >
@@ -289,18 +306,32 @@ export function RiderProfile({ onClose, initialSection }: { onClose: () => void;
                           </span>
                           <div className="min-w-0 flex-1 space-y-0.5">
                             <div className="truncate text-sm font-semibold">{me.vehicle.model}</div>
-                            <div className="truncate text-xs text-muted-foreground">Plate: {me.vehicle.plate_no}</div>
+                            <div className="truncate text-xs text-muted-foreground">
+                              {tx("Plate:", "প্লেট:")} {me.vehicle.plate_no}
+                            </div>
                             {(me.vehicle.color || me.vehicle.registration_no) && (
                               <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-                                {me.vehicle.color && <span>Color: {me.vehicle.color}</span>}
-                                {me.vehicle.registration_no && <span>Reg: {me.vehicle.registration_no}</span>}
+                                {me.vehicle.color && (
+                                  <span>
+                                    {tx("Color:", "রঙ:")} {me.vehicle.color}
+                                  </span>
+                                )}
+                                {me.vehicle.registration_no && (
+                                  <span>
+                                    {tx("Reg:", "রেজি:")} {me.vehicle.registration_no}
+                                  </span>
+                                )}
                               </div>
                             )}
                           </div>
                           <div className="flex shrink-0 flex-col items-end gap-1">
-                            <VehicleTag type={me.vehicle.vehicle_type} className="text-xs" />
+                            <VehicleTag
+                              type={me.vehicle.vehicle_type}
+                              label={riderVehicleLabel(me.vehicle.vehicle_type, lang)}
+                              className="text-xs"
+                            />
                             <span className={cn("text-xs", me.vehicle.verified ? "text-emerald-300" : "text-amber-300")}>
-                              {me.vehicle.verified ? "Verified" : "Pending"}
+                              {me.vehicle.verified ? tx("Verified", "যাচাইকৃত") : tx("Pending", "অপেক্ষমাণ")}
                             </span>
                           </div>
                         </div>
@@ -315,9 +346,11 @@ export function RiderProfile({ onClose, initialSection }: { onClose: () => void;
                             <div className="flex items-center gap-2">
                               <Clock className="size-4 shrink-0 text-amber-300" />
                               <div>
-                                <span className="font-semibold text-amber-200">Vehicle Change Pending Review</span>
+                                <span className="font-semibold text-amber-200">
+                                  {tx("Vehicle Change Pending Review", "গাড়ি পরিবর্তনের অনুরোধ পর্যালোচনাধীন")}
+                                </span>
                                 <div className="text-muted-foreground">
-                                  Requested {vehicleChange.model} ({vehicleChange.plate_no})
+                                  {tx("Requested", "অনুরোধ:")} {vehicleChange.model} ({vehicleChange.plate_no})
                                 </div>
                               </div>
                             </div>
@@ -327,13 +360,13 @@ export function RiderProfile({ onClose, initialSection }: { onClose: () => void;
                       </div>
                     ) : (
                       <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed p-6 text-center">
-                        <p className="text-sm text-muted-foreground">No vehicle registered yet.</p>
+                        <p className="text-sm text-muted-foreground">{tx("No vehicle registered yet.", "এখনো কোনো গাড়ি নিবন্ধিত হয়নি।")}</p>
                         <Button
                           size="sm"
                           variant="outline"
                           onClick={() => setActiveSubscreen("change-vehicle")}
                         >
-                          Register a vehicle
+                          {tx("Register a vehicle", "গাড়ি নিবন্ধন করুন")}
                         </Button>
                       </div>
                     )}
@@ -343,7 +376,7 @@ export function RiderProfile({ onClose, initialSection }: { onClose: () => void;
                   <Section
                     id="earnings"
                     icon={<CreditCard />}
-                    title="Earnings Overview"
+                    title={tx("Earnings Overview", "আয়ের সংক্ষিপ্ত বিবরণ")}
                     action={
                       <Button
                         size="sm"
@@ -351,83 +384,102 @@ export function RiderProfile({ onClose, initialSection }: { onClose: () => void;
                         className="h-8 gap-1 text-xs text-primary"
                         onClick={() => setActiveSubscreen("earnings")}
                       >
-                        Full Summary <ChevronRight className="size-3.5" />
+                        {tx("Full Summary", "বিস্তারিত")} <ChevronRight className="size-3.5" />
                       </Button>
                     }
                   >
                     <div className="grid grid-cols-2 gap-2">
                       <Stat
-                        label="Last 7 days"
+                        label={tx("Last 7 days", "গত ৭ দিন")}
                         value={earnings ? formatTaka(earnings.week.earnings) : "—"}
-                        hint={earnings ? plural(earnings.week.trips, "trip") : undefined}
+                        hint={earnings ? riderCount(earnings.week.trips, "trip", "trips", "টি ট্রিপ", lang) : undefined}
                       />
                       <Stat
-                        label="This month"
+                        label={tx("This month", "এই মাস")}
                         value={earnings ? formatTaka(earnings.month.earnings) : "—"}
-                        hint={earnings ? plural(earnings.month.trips, "trip") : undefined}
+                        hint={earnings ? riderCount(earnings.month.trips, "trip", "trips", "টি ট্রিপ", lang) : undefined}
                       />
                     </div>
 
                     {earnings && (
                       <div className="space-y-2 rounded-xl border p-4">
-                        <div className="flex items-center justify-between">
-                          <span className="text-sm font-medium">Platform commission balance</span>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-medium">{tx("Platform commission balance", "প্ল্যাটফর্ম কমিশন বকেয়া")}</span>
                           <span className="text-base font-semibold tabular-nums">
                             {formatTaka(Math.max(0, earnings.balance.commission_due))}
                           </span>
                         </div>
                         <p className="text-xs text-muted-foreground">
-                          Platform share: {formatTaka(earnings.balance.commission_total)} total ·{" "}
-                          {formatTaka(earnings.balance.settled)} settled to date.
+                          {isBn
+                            ? `প্ল্যাটফর্মের অংশ: মোট ${formatTaka(earnings.balance.commission_total)} · এ পর্যন্ত পরিশোধিত ${formatTaka(earnings.balance.settled)}।`
+                            : `Platform share: ${formatTaka(earnings.balance.commission_total)} total · ${formatTaka(earnings.balance.settled)} settled to date.`}
                         </p>
                       </div>
                     )}
                   </Section>
 
                   {/* Section 4: Documents (Now a menu item navigating to DocumentsScreen) */}
-                  <Section id="documents" icon={<FileCheck2 />} title="Documents">
+                  <Section id="documents" icon={<FileCheck2 />} title={tx("Documents", "ডকুমেন্টস")}>
                     <button
                       type="button"
                       onClick={() => setActiveSubscreen("documents")}
                       className="flex w-full items-center justify-between gap-3 rounded-xl border p-4 text-left transition-colors hover:bg-muted/50"
                     >
-                      <div className="flex items-center gap-3">
+                      <div className="flex min-w-0 items-center gap-3">
                         <span className="grid size-10 shrink-0 place-items-center rounded-full bg-muted">
                           <FileCheck2 className="size-5 text-muted-foreground" />
                         </span>
-                        <div>
-                          <div className="text-sm font-medium">Licence &amp; Identity Documents</div>
-                          <div className="text-xs text-muted-foreground">Optional. Add them any time.</div>
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-medium">
+                            {tx("Licence & Identity Documents", "লাইসেন্স ও পরিচয়পত্র")}
+                          </div>
+                          <div className="truncate text-xs text-muted-foreground">
+                            {tx("Optional. Add them any time.", "ঐচ্ছিক। যেকোনো সময় যোগ করতে পারেন।")}
+                          </div>
                         </div>
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        <Badge variant="outline">Optional</Badge>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <Badge variant="outline">{tx("Optional", "ঐচ্ছিক")}</Badge>
                         <ChevronRight className="size-4 text-muted-foreground" />
                       </div>
                     </button>
                   </Section>
 
                   {/* Section 5: Trip history */}
-                  <Section id="history" icon={<History />} title="Trip History">
-                    <TripHistory trips={history} empty="No trips yet." />
+                  <Section id="history" icon={<History />} title={tx("Trip History", "ট্রিপের ইতিহাস")}>
+                    <TripHistory trips={history} empty={tx("No trips yet.", "এখনো কোনো ট্রিপ নেই।")} riderLocale />
                   </Section>
                 </>
               )}
 
               {/* Section 6: Account & settings */}
-              <Section id="account" icon={<KeyRound />} title="Account &amp; Security">
+              <Section id="account" icon={<KeyRound />} title={tx("Account & Security", "অ্যাকাউন্ট ও নিরাপত্তা")}>
                 <div className="divide-y rounded-xl border">
+                  <div className="flex items-center justify-between gap-3 px-4 py-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <Globe className="size-4 shrink-0 text-muted-foreground" />
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium">{tx("Language / ভাষা", "ভাষা / Language")}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {tx("Rider portal display language", "রাইডার পোর্টালের ভাষা")}
+                        </div>
+                      </div>
+                    </div>
+                    <RiderLanguageToggle />
+                  </div>
                   <NotificationRow />
                   <button
                     type="button"
                     onClick={() => setChangingPassword((v) => !v)}
                     className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-medium hover:bg-muted/50"
                   >
-                    <KeyRound className="size-4 text-muted-foreground" /> Change password
+                    <KeyRound className="size-4 text-muted-foreground" /> {tx("Change password", "পাসওয়ার্ড পরিবর্তন")}
                   </button>
                   {changingPassword && (
                     <div className="space-y-2 p-4">
-                      <p className="text-xs text-muted-foreground">Changing it logs you out on your other devices.</p>
+                      <p className="text-xs text-muted-foreground">
+                        {tx("Changing it logs you out on your other devices.", "পাসওয়ার্ড পরিবর্তন করলে অন্যান্য ডিভাইস থেকে লগ আউট হবে।")}
+                      </p>
                       <ChangePasswordForm onDone={() => setChangingPassword(false)} />
                     </div>
                   )}
@@ -445,7 +497,7 @@ export function RiderProfile({ onClose, initialSection }: { onClose: () => void;
                     router.replace("/login");
                   }}
                 >
-                  <LogOut className="size-4" /> Log out
+                  <LogOut className="size-4" /> {tx("Log out", "লগ আউট")}
                 </Button>
               </Section>
             </>

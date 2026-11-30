@@ -22,9 +22,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { SPRING_BOUNCY, SPRING_UI } from "@/components/ui/motion";
 import { Switch } from "@/components/ui/switch";
 import { api, fetcher } from "@/lib/api";
-import { formatTaka, VEHICLE_COLOR, plural } from "@/lib/format";
+import { formatTaka, VEHICLE_COLOR } from "@/lib/format";
 import { haversineKm, toTuple } from "@/lib/geo";
 import { useLiveInterval } from "@/lib/realtime";
+import { riderCount, riderVehicleLabel, useRiderLang } from "@/lib/rider-i18n";
 import { useServerHealth } from "@/lib/server";
 import { useGeolocation, type GeoFix } from "@/lib/use-geolocation";
 import type { Offer, RiderDemandHints, RiderDemandZone, RiderMe, Trip } from "@/lib/types";
@@ -41,6 +42,7 @@ function sendFix(fix: GeoFix) {
 
 function GpsStatus({ status, fix, manual, onManual }: { status: string; fix: GeoFix | null; manual: boolean; onManual: (v: boolean) => void }) {
   const ok = !manual && status === "active" && fix;
+  const { isBn, tx } = useRiderLang();
   return (
     <div className="flex items-center justify-between gap-3 rounded-xl border p-3 text-sm">
       <div className="flex min-w-0 items-center gap-2.5">
@@ -48,29 +50,37 @@ function GpsStatus({ status, fix, manual, onManual }: { status: string; fix: Geo
         <div className="min-w-0">
           <div className="font-medium">
             {manual
-              ? "Manual position"
+              ? tx("Manual position", "ম্যানুয়াল অবস্থান")
               : status === "active"
-                ? "GPS on"
+                ? tx("GPS on", "জিপিএস চালু")
                 : status === "locating"
-                  ? "Finding your location…"
+                  ? tx("Finding your location…", "আপনার অবস্থান খোঁজা হচ্ছে…")
                   : status === "denied"
-                    ? "Location permission denied"
-                    : "GPS unavailable"}
+                    ? tx("Location permission denied", "লোকেশন অনুমতি বন্ধ রয়েছে")
+                    : tx("GPS unavailable", "জিপিএস পাওয়া যাচ্ছে না")}
           </div>
           <div className="truncate text-xs text-muted-foreground">
             {manual
-              ? "Tap the map to set where you are"
+              ? tx("Tap the map to set where you are", "আপনার অবস্থান সেট করতে ম্যাপে ট্যাপ করুন")
               : ok
-                ? `Accurate to about ${Math.round(fix.accuracy)} m`
+                ? isBn
+                  ? `প্রায় ${Math.round(fix.accuracy)} মি. নির্ভুল`
+                  : `Accurate to about ${Math.round(fix.accuracy)} m`
                 : status === "denied"
-                  ? "Allow location for this site in your browser, or use manual position"
-                  : "Location needs https (or localhost) and a device with GPS"}
+                  ? tx(
+                      "Allow location for this site in your browser, or use manual position",
+                      "ব্রাউজারে লোকেশন অনুমতি দিন অথবা ম্যানুয়াল অবস্থান ব্যবহার করুন",
+                    )
+                  : tx(
+                      "Location needs https (or localhost) and a device with GPS",
+                      "লোকেশনের জন্য https (অথবা localhost) এবং জিপিএস ডিভাইস প্রয়োজন",
+                    )}
           </div>
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-2">
-        <span className="text-xs text-muted-foreground">Manual</span>
-        <Switch checked={manual} onCheckedChange={onManual} aria-label="Use manual position" />
+        <span className="text-xs text-muted-foreground">{tx("Manual", "ম্যানুয়াল")}</span>
+        <Switch checked={manual} onCheckedChange={onManual} aria-label={tx("Use manual position", "ম্যানুয়াল অবস্থান ব্যবহার করুন")} />
       </div>
     </div>
   );
@@ -82,6 +92,7 @@ function openProfile(section?: string) {
 
 function RiderPortal() {
   const router = useRouter();
+  const { lang, isBn, tx } = useRiderLang();
   const [toggling, setToggling] = useState(false);
   const [refreshingStatus, setRefreshingStatus] = useState(false);
   const [manual, setManual] = useState(false);
@@ -229,16 +240,28 @@ function RiderPortal() {
   function requestOnline(online: boolean) {
     if (online && me && !canGoOnline) {
       if (me.status === "suspended") {
-        setBlocked({ title: "Account suspended", message: "Your account is suspended, so you can't go online. Contact support to restore access." });
+        setBlocked({
+          title: tx("Account suspended", "অ্যাকাউন্ট স্থগিত"),
+          message: tx(
+            "Your account is suspended, so you can't go online. Contact support to restore access.",
+            "আপনার অ্যাকাউন্ট স্থগিত রয়েছে, তাই অনলাইন হতে পারবেন না। সাপোর্টে যোগাযোগ করুন।",
+          ),
+        });
       } else if (!verified) {
         setBlocked({
-          title: "Waiting for verification",
-          message: "An admin still needs to verify your account before you can go online. You'll get a notice as soon as it's done.",
+          title: tx("Waiting for verification", "যাচাইয়ের অপেক্ষায়"),
+          message: tx(
+            "An admin still needs to verify your account before you can go online. You'll get a notice as soon as it's done.",
+            "অনলাইনে যাওয়ার আগে অ্যাডমিনের যাচাই সম্পন্ন হতে হবে। যাচাই হলেই আপনাকে জানানো হবে।",
+          ),
         });
       } else {
         setBlocked({
-          title: "Finish vehicle & licence setup",
-          message: "Add your vehicle and driving licence details before going online.",
+          title: tx("Finish vehicle & licence setup", "গাড়ি ও লাইসেন্স সেটআপ সম্পন্ন করুন"),
+          message: tx(
+            "Add your vehicle and driving licence details before going online.",
+            "অনলাইনে যাওয়ার আগে আপনার গাড়ি ও ড্রাইভিং লাইসেন্সের তথ্য যোগ করুন।",
+          ),
         });
       }
       return;
@@ -251,7 +274,7 @@ function RiderPortal() {
     const fix = geo.fix;
     const ok = await run(
       () => api("/api/rider/online", { json: { is_online: online, ...(online && fix && !manual ? { lat: fix.lat, lng: fix.lng } : {}) } }),
-      online ? "You are online" : "You are offline",
+      online ? tx("You are online", "আপনি এখন অনলাইনে আছেন") : tx("You are offline", "আপনি এখন অফলাইনে আছেন"),
     );
     if (ok && online && fix && !manual) {
       lastSent.current = { lat: fix.lat, lng: fix.lng, at: Date.now() };
@@ -264,7 +287,13 @@ function RiderPortal() {
 
   async function onMapClick(p: { lat: number; lng: number }) {
     if (!manual) {
-      if (gpsWanted) toast("Your position comes from GPS. Turn on Manual to set it on the map.");
+      if (gpsWanted)
+        toast(
+          tx(
+            "Your position comes from GPS. Turn on Manual to set it on the map.",
+            "আপনার অবস্থান জিপিএস থেকে আসছে। ম্যাপে সেট করতে ম্যানুয়াল চালু করুন।",
+          ),
+        );
       return;
     }
     if (active?.auto_drive) return;
@@ -312,11 +341,13 @@ function RiderPortal() {
         center: [z.lat, z.lng],
         radius: isSelected ? 28 : 8 + 18 * Math.sqrt(z.expected_requests / maxReq),
         color: isSelected ? "#f97316" : demandCircleColor(z.demand_level),
-        label: `${z.zone}: ~${z.expected_requests.toFixed(1)} req/hr · ${z.free_riders} free`,
+        label: isBn
+          ? `${z.zone}: ~${z.expected_requests.toFixed(1)} অনুরোধ/ঘণ্টা · ${z.free_riders} ফ্রি`
+          : `${z.zone}: ~${z.expected_requests.toFixed(1)} req/hr · ${z.free_riders} free`,
       });
     }
   }
-  if (position) markers.push({ id: "me", kind: "rider", position: toTuple(position), vehicleType: me?.vehicle?.vehicle_type, live: me?.is_online, label: "You" });
+  if (position) markers.push({ id: "me", kind: "rider", position: toTuple(position), vehicleType: me?.vehicle?.vehicle_type, live: me?.is_online, label: tx("You", "আপনি") });
 
   let fitTo: [number, number][] = [];
   if (active?.status === "accepted") {
@@ -367,11 +398,11 @@ function RiderPortal() {
               disabled={!!active}
               hint={
                 active
-                  ? "Finish your current trip to go offline"
+                  ? tx("Finish your current trip to go offline", "অফলাইনে যেতে বর্তমান ট্রিপটি শেষ করুন")
                   : incomplete
-                    ? "Finish vehicle & licence setup to go online"
+                    ? tx("Finish vehicle & licence setup to go online", "অনলাইনে যেতে গাড়ি ও লাইসেন্স সেটআপ করুন")
                     : !canGoOnline
-                      ? "Verification required to go online"
+                      ? tx("Verification required to go online", "অনলাইনে যেতে যাচাই প্রয়োজন")
                       : undefined
               }
               onChange={requestOnline}
@@ -381,7 +412,7 @@ function RiderPortal() {
         {me && !offer && (manual || !position) && (
           <div className="pointer-events-none absolute top-20 left-1/2 z-20 -translate-x-1/2 md:left-[calc(50%+13rem)]">
             <Badge variant="outline" className="bg-background/90 backdrop-blur">
-              {manual ? "Tap the map to set your position" : "Waiting for GPS…"}
+              {manual ? tx("Tap the map to set your position", "অবস্থান সেট করতে ম্যাপে ট্যাপ করুন") : tx("Waiting for GPS…", "জিপিএস-এর জন্য অপেক্ষা…")}
             </Badge>
           </div>
         )}
@@ -405,7 +436,9 @@ function RiderPortal() {
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-medium">{me.full_name}</div>
-                  <div className="truncate text-xs text-muted-foreground">{me.vehicle ? `${me.vehicle.model} · ${me.vehicle.plate_no}` : "No vehicle"}</div>
+                  <div className="truncate text-xs text-muted-foreground">
+                    {me.vehicle ? `${me.vehicle.model} · ${me.vehicle.plate_no}` : tx("No vehicle", "কোনো গাড়ি নেই")}
+                  </div>
                 </div>
               </div>
             )
@@ -419,31 +452,40 @@ function RiderPortal() {
                 {me.status === "pending" && (
                   <Alert>
                     <FileWarning />
-                    <AlertTitle>Waiting for verification</AlertTitle>
+                    <AlertTitle>{tx("Waiting for verification", "যাচাইয়ের অপেক্ষায়")}</AlertTitle>
                     <AlertDescription>
-                      An admin will verify your account shortly. You can add your documents any time, but they aren&apos;t required.
+                      {tx(
+                        "An admin will verify your account shortly. You can add your documents any time, but they aren't required.",
+                        "শীঘ্রই একজন অ্যাডমিন আপনার অ্যাকাউন্ট যাচাই করবেন। চাইলে যেকোনো সময় ডকুমেন্ট যোগ করতে পারেন।",
+                      )}
                     </AlertDescription>
                   </Alert>
                 )}
                 {me.status === "suspended" && (
                   <Alert variant="destructive">
-                    <AlertTitle>Account suspended</AlertTitle>
-                    <AlertDescription>Contact support to restore access.</AlertDescription>
+                    <AlertTitle>{tx("Account suspended", "অ্যাকাউন্ট স্থগিত")}</AlertTitle>
+                    <AlertDescription>{tx("Contact support to restore access.", "অ্যাক্সেস ফিরে পেতে সাপোর্টে যোগাযোগ করুন।")}</AlertDescription>
                   </Alert>
                 )}
                 {incomplete && (
                   <Alert className="border-amber-500/40 bg-amber-500/10">
                     <FileWarning className="text-amber-400" />
-                    <AlertTitle>Finish vehicle &amp; licence setup</AlertTitle>
+                    <AlertTitle>{tx("Finish vehicle & licence setup", "গাড়ি ও লাইসেন্স সেটআপ সম্পন্ন করুন")}</AlertTitle>
                     <AlertDescription className="space-y-3">
-                      <p>Add your vehicle and driving licence details before you can get verified or go online.</p>
+                      <p>
+                        {tx(
+                          "Add your vehicle and driving licence details before you can get verified or go online.",
+                          "যাচাই হওয়া বা অনলাইনে যাওয়ার আগে আপনার গাড়ি ও ড্রাইভিং লাইসেন্সের তথ্য যোগ করুন।",
+                        )}
+                      </p>
                       <Button
                         type="button"
                         size="sm"
                         className="h-10 w-full sm:w-auto"
                         onClick={() => (verified ? openProfile("vehicle") : router.push("/rider/onboarding"))}
                       >
-                        <FileCheck2 /> {verified ? "Add Vehicle & Licence" : "Finish Setup"}
+                        <FileCheck2 />{" "}
+                        {verified ? tx("Add Vehicle & Licence", "গাড়ি ও লাইসেন্স যোগ করুন") : tx("Finish Setup", "সেটআপ সম্পন্ন করুন")}
                       </Button>
                     </AlertDescription>
                   </Alert>
@@ -454,14 +496,14 @@ function RiderPortal() {
                 <div className="space-y-2">
                   <div className="grid grid-cols-2 gap-2">
                     <Stat
-                      label="Today's Earnings"
+                      label={tx("Today's Earnings", "আজকের আয়")}
                       value={formatTaka(me.earnings_today)}
-                      hint="After platform cut"
+                      hint={tx("After platform cut", "প্ল্যাটফর্ম ফি বাদে")}
                     />
                     <Stat
-                      label="Completed Today"
-                      value={plural(me.trips_today ?? 0, "ride")}
-                      hint={`${me.trips_completed} lifetime`}
+                      label={tx("Completed Today", "আজ সম্পন্ন")}
+                      value={riderCount(me.trips_today ?? 0, "ride", "rides", "টি ট্রিপ", lang)}
+                      hint={isBn ? `সর্বমোট ${me.trips_completed} টি` : `${me.trips_completed} lifetime`}
                     />
                   </div>
                   <button
@@ -469,7 +511,7 @@ function RiderPortal() {
                     onClick={() => openProfile("earnings")}
                     className="w-full text-right text-xs font-medium text-primary hover:underline"
                   >
-                    View daily &amp; weekly earnings summary →
+                    {tx("View daily & weekly earnings summary →", "দৈনিক ও সাপ্তাহিক আয়ের হিসাব দেখুন →")}
                   </button>
                 </div>
 
@@ -480,12 +522,26 @@ function RiderPortal() {
                 {active && <ActiveTripCard trip={active} position={position} canAutoDrive={!!health?.simulator} onChanged={refreshAll} />}
                 {!active && !offer && me.is_online && (
                   <div className="flex items-center gap-3 rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
-                    <Loader2 className="size-4 animate-spin" /> Waiting for trip requests near you…
+                    <Loader2 className="size-4 shrink-0 animate-spin" />{" "}
+                    {tx("Waiting for trip requests near you…", "আপনার কাছাকাছি ট্রিপ অনুরোধের অপেক্ষায়…")}
                   </div>
                 )}
                 {!me.is_online && verified && !incomplete && !active && (
                   <p className="text-sm text-muted-foreground">
-                    Go online to receive requests for <VehicleTag type={me.vehicle?.vehicle_type ?? "bike"} className="inline-flex" /> rides.
+                    {isBn ? (
+                      <>
+                        <VehicleTag
+                          type={me.vehicle?.vehicle_type ?? "bike"}
+                          label={riderVehicleLabel(me.vehicle?.vehicle_type ?? "bike", lang)}
+                          className="inline-flex"
+                        />{" "}
+                        রাইডের অনুরোধ পেতে অনলাইনে যান।
+                      </>
+                    ) : (
+                      <>
+                        Go online to receive requests for <VehicleTag type={me.vehicle?.vehicle_type ?? "bike"} className="inline-flex" /> rides.
+                      </>
+                    )}
                   </p>
                 )}
                 <div ref={sheetStopRef} aria-hidden className="h-0" />
@@ -536,24 +592,33 @@ function RiderPortal() {
                 <div className="min-w-0 space-y-1">
                   <h2 className="text-lg font-bold">
                     {me.status === "suspended"
-                      ? "Account suspended"
+                      ? tx("Account suspended", "অ্যাকাউন্ট স্থগিত")
                       : incomplete
-                        ? "Finish vehicle & licence setup"
-                        : "You haven't been verified yet"}
+                        ? tx("Finish vehicle & licence setup", "গাড়ি ও লাইসেন্স সেটআপ সম্পন্ন করুন")
+                        : tx("You haven't been verified yet", "আপনার অ্যাকাউন্ট এখনো যাচাই হয়নি")}
                   </h2>
                   <p className="text-sm text-muted-foreground">
                     {me.status === "suspended"
-                      ? "Your rider account is currently suspended. Contact support to restore access."
+                      ? tx(
+                          "Your rider account is currently suspended. Contact support to restore access.",
+                          "আপনার রাইডার অ্যাকাউন্টটি স্থগিত রয়েছে। অ্যাক্সেস ফিরে পেতে সাপোর্টে যোগাযোগ করুন।",
+                        )
                       : incomplete
-                        ? "Add your vehicle and driving licence details so an admin can verify your account and you can go online."
-                        : "Add your vehicle details. The rider app unlocks once an admin verifies you. Documents are optional."}
+                        ? tx(
+                            "Add your vehicle and driving licence details so an admin can verify your account and you can go online.",
+                            "অ্যাডমিনের যাচাই এবং অনলাইনে যাওয়ার জন্য আপনার গাড়ি ও ড্রাইভিং লাইসেন্সের তথ্য যোগ করুন।",
+                          )
+                        : tx(
+                            "Add your vehicle details. The rider app unlocks once an admin verifies you. Documents are optional.",
+                            "আপনার গাড়ির তথ্য যোগ করুন। অ্যাডমিন যাচাই করলে রাইডার অ্যাপ চালু হবে। ডকুমেন্ট আপলোড ঐচ্ছিক।",
+                          )}
                   </p>
                 </div>
               </div>
 
               <div className="flex flex-col gap-3 pt-1 sm:flex-row">
                 <Button type="button" className="h-12 min-h-12 w-full text-base sm:w-auto sm:flex-1" onClick={() => router.push("/rider/onboarding")}>
-                  <FileCheck2 /> Vehicle &amp; Documents
+                  <FileCheck2 /> {tx("Vehicle & Documents", "গাড়ি ও ডকুমেন্টস")}
                 </Button>
                 <Button
                   type="button"
@@ -565,16 +630,16 @@ function RiderPortal() {
                     void refreshMe()
                       .then((updated) => {
                         if (updated?.status === "verified") {
-                          toast.success("Account verified! Welcome to Cholo.");
+                          toast.success(tx("Account verified! Welcome to Cholo.", "অ্যাকাউন্ট যাচাই হয়েছে! চলো-তে স্বাগতম।"));
                         } else {
-                          toast.info("Still waiting for admin verification");
+                          toast.info(tx("Still waiting for admin verification", "এখনো অ্যাডমিন যাচাইয়ের অপেক্ষায় রয়েছে"));
                         }
                       })
                       .finally(() => setRefreshingStatus(false));
                   }}
                 >
                   <RefreshCw className={refreshingStatus ? "animate-spin" : undefined} />
-                  {refreshingStatus ? "Checking…" : "Check Status"}
+                  {refreshingStatus ? tx("Checking…", "যাচাই হচ্ছে…") : tx("Check Status", "স্ট্যাটাস দেখুন")}
                 </Button>
               </div>
             </motion.div>
@@ -604,11 +669,12 @@ function RiderPortal() {
                   }
                 }}
               >
-                <FileCheck2 /> {verified ? "Add Vehicle & Licence" : "Finish Setup"}
+                <FileCheck2 />{" "}
+                {verified ? tx("Add Vehicle & Licence", "গাড়ি ও লাইসেন্স যোগ করুন") : tx("Finish Setup", "সেটআপ সম্পন্ন করুন")}
               </Button>
             )}
             <Button variant="outline" className="w-full sm:w-auto" onClick={() => setBlocked(null)}>
-              Close
+              {tx("Close", "বন্ধ করুন")}
             </Button>
           </DialogFooter>
         </DialogContent>

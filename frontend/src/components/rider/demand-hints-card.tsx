@@ -4,15 +4,15 @@ import { useState } from "react";
 import { CloudRain, MapPin, TrendingUp } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { formatKm, timeAgo, VEHICLE_LABEL } from "@/lib/format";
+import { riderCount, riderKm, riderTimeAgo, riderVehicleLabel, useRiderLang } from "@/lib/rider-i18n";
 import { cn } from "@/lib/utils";
 import type { RiderDemandHints, RiderDemandZone } from "@/lib/types";
 
-const DEMAND_BADGE: Record<RiderDemandZone["demand_level"], { label: string; className: string }> = {
-  "very high": { label: "Very high", className: "border-orange-400/40 bg-orange-400/15 text-orange-200" },
-  high: { label: "High", className: "border-amber-400/40 bg-amber-400/15 text-amber-200" },
-  normal: { label: "Normal", className: "border-border bg-muted/60 text-muted-foreground" },
-  low: { label: "Low", className: "border-border bg-muted/30 text-muted-foreground" },
+const DEMAND_BADGE: Record<RiderDemandZone["demand_level"], { label: string; bn: string; className: string }> = {
+  "very high": { label: "Very high", bn: "অত্যধিক", className: "border-orange-400/40 bg-orange-400/15 text-orange-200" },
+  high: { label: "High", bn: "বেশি", className: "border-amber-400/40 bg-amber-400/15 text-amber-200" },
+  normal: { label: "Normal", bn: "স্বাভাবিক", className: "border-border bg-muted/60 text-muted-foreground" },
+  low: { label: "Low", bn: "কম", className: "border-border bg-muted/30 text-muted-foreground" },
 };
 
 export function demandCircleColor(level: RiderDemandZone["demand_level"]): string {
@@ -38,6 +38,7 @@ export function DemandHintsCard({
   onSelectZone: (zone: RiderDemandZone | null) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const { lang, isBn, tx } = useRiderLang();
   const visible = expanded ? hints.zones : hints.zones.slice(0, 3);
 
   if (hints.zones.length === 0) return null;
@@ -48,16 +49,20 @@ export function DemandHintsCard({
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 text-sm font-semibold">
             <TrendingUp className="size-4 shrink-0 text-amber-300" />
-            <span>Demand hints · next hour</span>
+            <span>{tx("Demand hints · next hour", "চাহিদার পূর্বাভাস · পরবর্তী ১ ঘণ্টা")}</span>
           </div>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Expected {VEHICLE_LABEL[hints.vehicle_type].toLowerCase()} requests
-            {hints.generated_at ? ` · updated ${timeAgo(hints.generated_at)}` : ""}
+            {isBn
+              ? `সম্ভাব্য ${riderVehicleLabel(hints.vehicle_type, lang)} অনুরোধ`
+              : `Expected ${riderVehicleLabel(hints.vehicle_type, lang).toLowerCase()} requests`}
+            {hints.generated_at
+              ? ` · ${isBn ? "আপডেট" : "updated"} ${riderTimeAgo(hints.generated_at, lang)}`
+              : ""}
           </p>
         </div>
         {hints.raining && (
           <Badge variant="outline" className="shrink-0 border-sky-400/30 bg-sky-400/10 text-[10px] text-sky-200">
-            <CloudRain className="size-3" /> +15% rain
+            <CloudRain className="size-3" /> {tx("+15% rain", "+১৫% বৃষ্টি")}
           </Badge>
         )}
       </div>
@@ -87,21 +92,25 @@ export function DemandHintsCard({
                     )}
                   </div>
                   <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-                    <span className="tabular-nums">~{z.expected_requests.toFixed(1)} req/hr</span>
+                    <span className="tabular-nums">
+                      ~{z.expected_requests.toFixed(1)} {tx("req/hr", "অনুরোধ/ঘণ্টা")}
+                    </span>
                     <span>·</span>
                     <span className="tabular-nums">
-                      {z.free_riders} free {z.free_riders === 1 ? "rider" : "riders"}
+                      {riderCount(z.free_riders, "free rider", "free riders", "জন ফ্রি রাইডার", lang)}
                     </span>
                     {z.distance_km != null && (
                       <>
                         <span>·</span>
-                        <span className="tabular-nums">{formatKm(z.distance_km)} away</span>
+                        <span className="tabular-nums">
+                          {riderKm(z.distance_km, lang)} {tx("away", "দূরে")}
+                        </span>
                       </>
                     )}
                   </div>
                 </div>
                 <Badge variant="outline" className={cn("shrink-0 text-[10px]", badge.className)}>
-                  {badge.label}
+                  {isBn ? badge.bn : badge.label}
                 </Badge>
               </button>
             </li>
@@ -110,16 +119,18 @@ export function DemandHintsCard({
       </ul>
 
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] text-muted-foreground">Tap an area to highlight it on the map</span>
+        <span className="text-[11px] text-muted-foreground">
+          {tx("Tap an area to highlight it on the map", "ম্যাপে দেখতে একটি এলাকায় ট্যাপ করুন")}
+        </span>
         {hints.zones.length > 3 && (
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            className="h-7 px-2 text-xs"
+            className="h-7 shrink-0 px-2 text-xs"
             onClick={() => setExpanded((v) => !v)}
           >
-            {expanded ? "Show top 3" : `Show all ${hints.zones.length}`}
+            {expanded ? tx("Show top 3", "শীর্ষ ৩টি দেখুন") : tx(`Show all ${hints.zones.length}`, `সব ${hints.zones.length}টি দেখুন`)}
           </Button>
         )}
       </div>

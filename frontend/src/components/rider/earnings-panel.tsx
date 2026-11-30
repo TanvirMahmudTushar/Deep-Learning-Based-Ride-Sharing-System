@@ -1,11 +1,15 @@
 "use client";
 
 import useSWR from "swr";
+import { RefreshCw } from "lucide-react";
 import { Stat, VehicleTag } from "@/components/ride-bits";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { fetcher } from "@/lib/api";
-import { formatDateTime, formatTaka, plural } from "@/lib/format";
+import { formatTaka } from "@/lib/format";
+import { riderCount, riderDateTime, riderVehicleLabel, translateRiderError, useRiderLang } from "@/lib/rider-i18n";
 import type { PaymentRow, RiderEarnings } from "@/lib/types";
 
 const PAYMENT_BADGE: Record<PaymentRow["status"], string> = {
@@ -16,25 +20,81 @@ const PAYMENT_BADGE: Record<PaymentRow["status"], string> = {
 };
 
 export function EarningsPanel() {
-  const { data } = useSWR<RiderEarnings>("/api/rider/earnings", fetcher);
-  if (!data) return <Skeleton className="h-64" />;
+  const { data, error, isValidating, mutate } = useSWR<RiderEarnings>("/api/rider/earnings", fetcher);
+  const { lang, isBn, tx } = useRiderLang();
+
+  if (error && !data) {
+    const raw = error instanceof Error ? error.message : "Could not load earnings";
+    return (
+      <Alert variant="destructive" className="flex items-center justify-between gap-3">
+        <AlertDescription className="min-w-0 break-words">
+          {translateRiderError(raw, lang)}
+        </AlertDescription>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-9 shrink-0"
+          disabled={isValidating}
+          onClick={() => void mutate()}
+        >
+          <RefreshCw className={isValidating ? "animate-spin" : undefined} />
+          {tx("Retry", "আবার চেষ্টা")}
+        </Button>
+      </Alert>
+    );
+  }
+
+  if (!data) {
+    return (
+      <div className="space-y-4" aria-busy="true" aria-label={tx("Loading earnings", "আয়ের তথ্য লোড হচ্ছে")}>
+        <div className="grid grid-cols-3 gap-2">
+          <Skeleton className="h-24 rounded-xl" />
+          <Skeleton className="h-24 rounded-xl" />
+          <Skeleton className="h-24 rounded-xl" />
+        </div>
+        <Skeleton className="h-40 rounded-xl" />
+        <Skeleton className="h-24 rounded-xl" />
+      </div>
+    );
+  }
   const b = data.balance;
   const daily = data.daily ?? [];
   const maxDay = Math.max(...daily.map((d) => d.earnings), 1);
 
   return (
     <div className="space-y-5">
+      {error && (
+        <Alert variant="destructive" className="flex items-center justify-between gap-3">
+          <AlertDescription className="min-w-0 break-words">
+            {translateRiderError(error instanceof Error ? error.message : "Could not refresh earnings", lang)}
+          </AlertDescription>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-9 shrink-0"
+            disabled={isValidating}
+            onClick={() => void mutate()}
+          >
+            <RefreshCw className={isValidating ? "animate-spin" : undefined} />
+            {tx("Retry", "আবার চেষ্টা")}
+          </Button>
+        </Alert>
+      )}
       <div className="grid grid-cols-3 gap-2">
-        <Stat label="Today" value={formatTaka(data.today.earnings)} hint={plural(data.today.trips, "trip")} />
-        <Stat label="7 days" value={formatTaka(data.week.earnings)} hint={plural(data.week.trips, "trip")} />
-        <Stat label="This month" value={formatTaka(data.month.earnings)} hint={plural(data.month.trips, "trip")} />
+        <Stat label={tx("Today", "আজ")} value={formatTaka(data.today.earnings)} hint={riderCount(data.today.trips, "trip", "trips", "টি ট্রিপ", lang)} />
+        <Stat label={tx("7 days", "৭ দিন")} value={formatTaka(data.week.earnings)} hint={riderCount(data.week.trips, "trip", "trips", "টি ট্রিপ", lang)} />
+        <Stat label={tx("This month", "এই মাস")} value={formatTaka(data.month.earnings)} hint={riderCount(data.month.trips, "trip", "trips", "টি ট্রিপ", lang)} />
       </div>
 
       {daily.length > 0 && (
         <div className="space-y-3 rounded-xl border p-4">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-medium">Daily breakdown (last 7 days)</h3>
-            <span className="text-xs text-muted-foreground tabular-nums">Gross {formatTaka(data.week.gross)}</span>
+            <h3 className="text-sm font-medium">{tx("Daily breakdown (last 7 days)", "দৈনিক হিসাব (গত ৭ দিন)")}</h3>
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {tx("Gross", "মোট")} {formatTaka(data.week.gross)}
+            </span>
           </div>
           <ul className="space-y-2.5">
             {daily.map((d) => {
@@ -43,9 +103,11 @@ export function EarningsPanel() {
                 <li key={d.date} className="space-y-1 text-sm">
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0 truncate">
-                      <span className="font-medium">{d.label}</span>
+                      <span className="font-medium">
+                        {d.label === "Today" ? tx("Today", "আজ") : d.label === "Yesterday" ? tx("Yesterday", "গতকাল") : d.label}
+                      </span>
                       <span className="ml-2 text-xs text-muted-foreground">
-                        {d.trips} {d.trips === 1 ? "trip" : "trips"}
+                        {riderCount(d.trips, "trip", "trips", "টি ট্রিপ", lang)}
                       </span>
                     </div>
                     <span className="shrink-0 font-medium tabular-nums">{formatTaka(d.earnings)}</span>
@@ -61,40 +123,47 @@ export function EarningsPanel() {
       )}
 
       <div className="space-y-2 rounded-xl border p-4">
-        <div className="flex items-center justify-between">
-          <span className="text-sm font-medium">Commission owed to the platform</span>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm font-medium">{tx("Commission owed to the platform", "প্ল্যাটফর্মের প্রাপ্য কমিশন")}</span>
           <span className="text-lg font-semibold tabular-nums">{formatTaka(Math.max(0, b.commission_due))}</span>
         </div>
         <p className="text-xs text-muted-foreground">
-          You keep the cash from each trip. The platform&apos;s share ({formatTaka(b.commission_total)} so far) is settled with an admin;{" "}
-          {formatTaka(b.settled)} paid to date.
+          {isBn
+            ? `প্রতি ট্রিপের নগদ টাকা আপনি রাখবেন। প্ল্যাটফর্মের অংশ (এ পর্যন্ত ${formatTaka(b.commission_total)}) অ্যাডমিনের সাথে সমন্বয় হবে; পরিশোধিত ${formatTaka(b.settled)}।`
+            : `You keep the cash from each trip. The platform's share (${formatTaka(b.commission_total)} so far) is settled with an admin; ${formatTaka(b.settled)} paid to date.`}
         </p>
         {b.pending_confirmations > 0 && (
           <p className="text-xs text-amber-200">
-            {b.pending_confirmations} trip{b.pending_confirmations > 1 ? "s" : ""} waiting for you to confirm the cash.
+            {isBn
+              ? `${b.pending_confirmations}টি ট্রিপের নগদ গ্রহণ নিশ্চিত করার অপেক্ষায় রয়েছে।`
+              : `${b.pending_confirmations} trip${b.pending_confirmations > 1 ? "s" : ""} waiting for you to confirm the cash.`}
           </p>
         )}
       </div>
 
       <div className="space-y-2">
-        <h3 className="text-xs font-medium text-muted-foreground">Recent trips</h3>
-        {data.payments.length === 0 && <p className="text-sm text-muted-foreground">No paid trips yet.</p>}
+        <h3 className="text-xs font-medium text-muted-foreground">{tx("Recent trips", "সাম্প্রতিক ট্রিপ")}</h3>
+        {data.payments.length === 0 && <p className="text-sm text-muted-foreground">{tx("No paid trips yet.", "এখনো কোনো পরিশোধিত ট্রিপ নেই।")}</p>}
         <ul className="space-y-2">
           {data.payments.map((p) => (
             <li key={p.id} className="space-y-1.5 rounded-lg border p-3 text-sm">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs text-muted-foreground">{formatDateTime(p.created_at)}</span>
+                <span className="text-xs text-muted-foreground">{riderDateTime(p.created_at, lang)}</span>
                 <Badge variant="outline" className={PAYMENT_BADGE[p.status]}>
-                  {p.status === "collected" ? "Cash collected" : p.status}
+                  {p.status === "collected"
+                    ? tx("Cash collected", "নগদ সংগৃহীত")
+                    : p.status === "pending"
+                      ? tx("Pending", "অপেক্ষমাণ")
+                      : tx("Disputed", "বিরোধ")}
                 </Badge>
               </div>
               <div className="truncate">
                 {p.pickup_address} <span className="text-muted-foreground">→</span> {p.drop_address}
               </div>
-              <div className="flex items-center justify-between text-xs text-muted-foreground">
-                <VehicleTag type={p.vehicle_type} className="text-xs" />
+              <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                <VehicleTag type={p.vehicle_type} label={riderVehicleLabel(p.vehicle_type, lang)} className="text-xs" />
                 <span className="tabular-nums">
-                  Fare {formatTaka(p.amount)} − {p.commission_pct}% ={" "}
+                  {tx("Fare", "ভাড়া")} {formatTaka(p.amount)} − {p.commission_pct}% ={" "}
                   <span className="font-medium text-foreground">{formatTaka(p.rider_earning)}</span>
                 </span>
               </div>
@@ -105,12 +174,12 @@ export function EarningsPanel() {
 
       {data.settlements.length > 0 && (
         <div className="space-y-2">
-          <h3 className="text-xs font-medium text-muted-foreground">Settlements</h3>
+          <h3 className="text-xs font-medium text-muted-foreground">{tx("Settlements", "কমিশন সমন্বয়")}</h3>
           <ul className="space-y-1.5 text-sm">
             {data.settlements.map((s) => (
               <li key={s.id} className="flex justify-between gap-2 rounded-lg bg-muted/50 px-3 py-2">
                 <span className="min-w-0 truncate text-muted-foreground">
-                  {formatDateTime(s.created_at)}
+                  {riderDateTime(s.created_at, lang)}
                   {s.note && ` · ${s.note}`}
                 </span>
                 <span className="shrink-0 tabular-nums">{formatTaka(s.amount)}</span>
