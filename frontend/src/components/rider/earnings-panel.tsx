@@ -1,12 +1,15 @@
 "use client";
 
 import useSWR from "swr";
+import { RefreshCw } from "lucide-react";
 import { Stat, VehicleTag } from "@/components/ride-bits";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { fetcher } from "@/lib/api";
 import { formatTaka } from "@/lib/format";
-import { riderCount, riderDateTime, riderVehicleLabel, useRiderLang } from "@/lib/rider-i18n";
+import { riderCount, riderDateTime, riderVehicleLabel, translateRiderError, useRiderLang } from "@/lib/rider-i18n";
 import type { PaymentRow, RiderEarnings } from "@/lib/types";
 
 const PAYMENT_BADGE: Record<PaymentRow["status"], string> = {
@@ -16,15 +19,68 @@ const PAYMENT_BADGE: Record<PaymentRow["status"], string> = {
 };
 
 export function EarningsPanel() {
-  const { data } = useSWR<RiderEarnings>("/api/rider/earnings", fetcher);
+  const { data, error, isValidating, mutate } = useSWR<RiderEarnings>("/api/rider/earnings", fetcher);
   const { lang, isBn, tx } = useRiderLang();
-  if (!data) return <Skeleton className="h-64" />;
+
+  if (error && !data) {
+    const raw = error instanceof Error ? error.message : "Could not load earnings";
+    return (
+      <Alert variant="destructive" className="flex items-center justify-between gap-3">
+        <AlertDescription className="min-w-0 break-words">
+          {translateRiderError(raw, lang)}
+        </AlertDescription>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-9 shrink-0"
+          disabled={isValidating}
+          onClick={() => void mutate()}
+        >
+          <RefreshCw className={isValidating ? "animate-spin" : undefined} />
+          {tx("Retry", "আবার চেষ্টা")}
+        </Button>
+      </Alert>
+    );
+  }
+
+  if (!data) {
+    return (
+      <div className="space-y-4" aria-busy="true" aria-label={tx("Loading earnings", "আয়ের তথ্য লোড হচ্ছে")}>
+        <div className="grid grid-cols-3 gap-2">
+          <Skeleton className="h-24 rounded-xl" />
+          <Skeleton className="h-24 rounded-xl" />
+          <Skeleton className="h-24 rounded-xl" />
+        </div>
+        <Skeleton className="h-40 rounded-xl" />
+        <Skeleton className="h-24 rounded-xl" />
+      </div>
+    );
+  }
   const b = data.balance;
   const daily = data.daily ?? [];
   const maxDay = Math.max(...daily.map((d) => d.earnings), 1);
 
   return (
     <div className="space-y-5">
+      {error && (
+        <Alert variant="destructive" className="flex items-center justify-between gap-3">
+          <AlertDescription className="min-w-0 break-words">
+            {translateRiderError(error instanceof Error ? error.message : "Could not refresh earnings", lang)}
+          </AlertDescription>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-9 shrink-0"
+            disabled={isValidating}
+            onClick={() => void mutate()}
+          >
+            <RefreshCw className={isValidating ? "animate-spin" : undefined} />
+            {tx("Retry", "আবার চেষ্টা")}
+          </Button>
+        </Alert>
+      )}
       <div className="grid grid-cols-3 gap-2">
         <Stat label={tx("Today", "আজ")} value={formatTaka(data.today.earnings)} hint={riderCount(data.today.trips, "trip", "trips", "টি ট্রিপ", lang)} />
         <Stat label={tx("7 days", "৭ দিন")} value={formatTaka(data.week.earnings)} hint={riderCount(data.week.trips, "trip", "trips", "টি ট্রিপ", lang)} />

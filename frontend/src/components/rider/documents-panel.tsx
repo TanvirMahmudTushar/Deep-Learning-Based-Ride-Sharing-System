@@ -3,9 +3,11 @@
 import { Suspense, lazy, useRef, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
 import { toast } from "sonner";
-import { Camera, CheckCircle2, Clock, Eye, FileUp, Loader2, XCircle } from "lucide-react";
+import { Camera, CheckCircle2, Clock, Eye, FileUp, Loader2, RefreshCw, XCircle } from "lucide-react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { api, fetcher } from "@/lib/api";
 import { riderDateTime, riderDocHint, riderDocLabel, riderDocStatusLabel, translateRiderError, useRiderLang } from "@/lib/rider-i18n";
@@ -106,12 +108,45 @@ export function UploadButton({
 }
 
 export function DocumentsPanel() {
-  const { data, mutate } = useSWR<DocumentsOverview>("/api/rider/documents", fetcher);
+  const { data, error, isValidating, mutate } = useSWR<DocumentsOverview>("/api/rider/documents", fetcher);
   const { mutate: globalMutate } = useSWRConfig();
   const [selfieOpen, setSelfieOpen] = useState(false);
   const [useAsProfile, setUseAsProfile] = useState(true);
   const { lang, tx } = useRiderLang();
-  if (!data) return null;
+
+  if (error && !data) {
+    const raw = error instanceof Error ? error.message : "Could not load documents";
+    return (
+      <Alert variant="destructive" className="flex items-center justify-between gap-3">
+        <AlertDescription className="min-w-0 break-words">
+          {translateRiderError(raw, lang)}
+        </AlertDescription>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-9 shrink-0"
+          disabled={isValidating}
+          onClick={() => void mutate()}
+        >
+          <RefreshCw className={isValidating ? "animate-spin" : undefined} />
+          {tx("Retry", "আবার চেষ্টা")}
+        </Button>
+      </Alert>
+    );
+  }
+
+  if (!data) {
+    return (
+      <div className="space-y-3" aria-busy="true" aria-label={tx("Loading documents", "ডকুমেন্ট লোড হচ্ছে")}>
+        <Skeleton className="h-4 w-3/4" />
+        <Skeleton className="h-24 rounded-xl" />
+        <Skeleton className="h-24 rounded-xl" />
+        <Skeleton className="h-24 rounded-xl" />
+        <Skeleton className="h-24 rounded-xl" />
+      </div>
+    );
+  }
 
   const refreshAll = () => {
     void mutate();
@@ -120,6 +155,24 @@ export function DocumentsPanel() {
 
   return (
     <div className="space-y-3">
+      {error && (
+        <Alert variant="destructive" className="flex items-center justify-between gap-3">
+          <AlertDescription className="min-w-0 break-words">
+            {translateRiderError(error instanceof Error ? error.message : "Could not refresh documents", lang)}
+          </AlertDescription>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-9 shrink-0"
+            disabled={isValidating}
+            onClick={() => void mutate()}
+          >
+            <RefreshCw className={isValidating ? "animate-spin" : undefined} />
+            {tx("Retry", "আবার চেষ্টা")}
+          </Button>
+        </Alert>
+      )}
       <p className="text-xs text-muted-foreground">
         {tx(
           "Optional for demo: licence, insurance, registration & face selfie (JPG, PNG, WebP or PDF, up to the size limit shown when you upload).",
