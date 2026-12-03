@@ -911,4 +911,48 @@ def test_motorbike_navigation_mode_and_corridor_warnings(client, user_h, rider_h
     assert restricted_corridors_for_route([[23.7461, 90.3742], [23.7390, 90.3700]], "bike") == []
 
 
+def test_idempotency_key_replays_critical_rider_transitions(client, user_h, rider_h, monkeypatch):
+    """Retrying critical transitions with the same Idempotency-Key replays 200 without 409 state conflicts."""
+    monkeypatch.setattr(settings, "min_trip_duration_seconds", 0.0)
+    with SessionLocal() as db:
+        db.execute(update(Rider).where(Rider.is_simulated.is_(True)).values(is_online=False))
+        db.commit()
+
+    assert client.post("/api/rider/online", headers=rider_h, json={"is_online": True, **GULSHAN}).status_code == 200
+    trip = client.post("/api/trips", headers=user_h, json={"pickup": GULSHAN, "drop": DHANMONDI, "vehicle_type": "bike"}).json()
+    tid = trip["id"]
+
+    # 1. Accept + replay with same Idempotency-Key
+    acc1 = client.post(f"/api/rider/offers/{tid}/accept", headers={**rider_h, "Idempotency-Key": "k-accept-1"})
+    assert acc1.status_code == 200 and acc1.json()["status"] == "accepted"
+    acc_replay = client.post(f"/api/rider/offers/{tid}/accept", headers={**rider_h, "Idempotency-Key": "k-accept-1"})
+    assert acc_replay.status_code == 200 and acc_replay.json()["id"] == tid
+    # Different key without replay hits 404/409 because offer was already cleared
+    assert client.post(f"/api/rider/offers/{tid}/accept", headers={**rider_h, "Idempotency-Key": "k-accept-2"}).status_code == 404
+
+    # 2. Arrived + Start + Complete + Collect with idempotent replays
+    arr1 = client.post(f"/api/rider/trips/{tid}/arrived", headers={**rider_h, "Idempotency-Key": "k-arr-1"})
+    assert arr1.status_code == 200 and arr1.json()["arrived_at"] is not None
+    arr_replay = client.post(f"/api/rider/trips/{tid}/arrived", headers={**rider_h, "Idempotency-Key": "k-arr-1"})
+    assert arr_replay.status_code == 200 and arr_replay.json()["arrived_at"] == arr1.json()["arrived_at"]
+
+    st1 = client.post(f"/api/rider/trips/{tid}/start", headers={**rider_h, "Idempotency-Key": "k-start-1"})
+    assert st1.status_code == 200 and st1.json()["status"] == "ongoing"
+    st_replay = client.post(f"/api/rider/trips/{tid}/start", headers={**rider_h, "Idempotency-Key": "k-start-1"})
+    assert st_replay.status_code == 200 and st_replay.json()["status"] == "ongoing"
+    assert client.post(f"/api/rider/trips/{tid}/start", headers={**rider_h, "Idempotency-Key": "k-start-other"}).status_code == 409
+
+    assert client.post("/api/rider/location", headers=rider_h, json=DHANMONDI).status_code == 200
+    done1 = client.post(f"/api/rider/trips/{tid}/complete", headers={**rider_h, "Idempotency-Key": "k-done-1"})
+    assert done1.status_code == 200 and done1.json()["status"] == "completed"
+    done_replay = client.post(f"/api/rider/trips/{tid}/complete", headers={**rider_h, "Idempotency-Key": "k-done-1"})
+    assert done_replay.status_code == 200 and done_replay.json()["status"] == "completed"
+    assert client.post(f"/api/rider/trips/{tid}/complete", headers={**rider_h, "Idempotency-Key": "k-done-other"}).status_code == 409
+
+    col1 = client.post(f"/api/rider/trips/{tid}/collect", headers={**rider_h, "Idempotency-Key": "k-col-1"})
+    assert col1.status_code == 200 and col1.json()["payment"]["status"] == "collected"
+    col_replay = client.post(f"/api/rider/trips/{tid}/collect", headers={**rider_h, "Idempotency-Key": "k-col-1"})
+    assert col_replay.status_code == 200 and col_replay.json()["payment"]["status"] == "collected"
+
+
 

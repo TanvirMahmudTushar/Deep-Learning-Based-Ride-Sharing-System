@@ -56,3 +56,62 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown;
 
 /** SWR fetcher: the key is the API path. */
 export const fetcher = <T>(path: string) => api<T>(path);
+
+function makeIdempotencyKey(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/**
+ * Bounded retry wrapper for critical mobile transitions over flaky 3G/4G connections.
+ * Reuses one stable Idempotency-Key across attempts and retries only network/5xx/timeout errors.
+ */
+export async function apiWithRetry<T>(
+  path: string,
+  init: RequestInit & {
+    json?: unknown;
+    raw?: boolean;
+    retries?: number;
+    timeoutMs?: number;
+    onRetry?: (attempt: number, maxRetries: number) => void;
+  } = {},
+): Promise<T> {
+  const { retries = 2, timeoutMs = 8000, onRetry, headers, ...rest } = init;
+  const idempotencyKey = makeIdempotencyKey();
+
+  for (let attempt = 0; ; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    if (rest.signal) {
+      if (rest.signal.aborted) controller.abort();
+      else rest.signal.addEventListener("abort", () => controller.abort(), { once: true });
+    }
+    try {
+      return await api<T>(path, {
+        ...rest,
+        signal: controller.signal,
+        headers: {
+          "Idempotency-Key": idempotencyKey,
+          ...headers,
+        },
+      });
+    } catch (err) {
+      const apiErr = err instanceof ApiError ? err : new ApiError(0, "Network error");
+      const transient = apiErr.status === 0 || apiErr.status >= 500;
+      const canRetry = transient && attempt < retries && (typeof navigator === "undefined" || navigator.onLine !== false);
+      if (!canRetry) {
+        if (typeof navigator !== "undefined" && navigator.onLine === false) {
+          throw new ApiError(0, "You appear to be offline. Reconnect to mobile data and retry.");
+        }
+        throw err;
+      }
+      const nextAttempt = attempt + 1;
+      onRetry?.(nextAttempt, retries);
+      await new Promise((resolve) => setTimeout(resolve, 600 * 2 ** attempt));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}

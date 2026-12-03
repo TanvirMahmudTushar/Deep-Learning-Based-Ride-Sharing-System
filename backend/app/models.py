@@ -496,3 +496,13 @@ class VehicleChange(Base):
     reviewed_by: Mapped[str | None] = mapped_column(ForeignKey("profiles.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class IdempotencyRecord(Base):
+    """Stores serialized TripOut responses for Idempotency-Key retries across flaky mobile networks."""
+
+    __tablename__ = "idempotency_records"
+
+    scope_key: Mapped[str] = mapped_column(String(240), primary_key=True)
+    response_json: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

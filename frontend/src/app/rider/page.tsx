@@ -24,7 +24,7 @@ import { Switch } from "@/components/ui/switch";
 import { api, fetcher } from "@/lib/api";
 import { formatTaka, VEHICLE_COLOR } from "@/lib/format";
 import { haversineKm, toTuple } from "@/lib/geo";
-import { useLiveInterval } from "@/lib/realtime";
+import { CONNECTIVITY_RESTORED_EVENT, useLiveInterval } from "@/lib/realtime";
 import { riderCount, riderVehicleLabel, useRiderLang } from "@/lib/rider-i18n";
 import { useRiderTheme } from "@/lib/rider-theme";
 import { useServerHealth } from "@/lib/server";
@@ -238,6 +238,32 @@ function RiderPortal() {
       );
     }
   };
+
+  // Re-sync active trip, offers, and GPS heartbeat immediately when 3G/4G or socket reconnects.
+  const syncOnReconnectRef = useRef<() => void>(() => undefined);
+  syncOnReconnectRef.current = () => {
+    refreshAll();
+    if (!sharing || active?.auto_drive) return;
+    if (!manual && gpsWanted && latestFix.current) {
+      const fix = latestFix.current;
+      lastSent.current = { lat: fix.lat, lng: fix.lng, at: Date.now() };
+      sendFix(fix).then(applyLocationUpdate).catch(() => undefined);
+    } else if (manual && spotLat != null && spotLng != null) {
+      api<RiderMe>("/api/rider/location", { json: { lat: spotLat, lng: spotLng } })
+        .then(applyLocationUpdate)
+        .catch(() => undefined);
+    }
+  };
+
+  useEffect(() => {
+    const onRestore = () => syncOnReconnectRef.current();
+    window.addEventListener(CONNECTIVITY_RESTORED_EVENT, onRestore);
+    window.addEventListener("online", onRestore);
+    return () => {
+      window.removeEventListener(CONNECTIVITY_RESTORED_EVENT, onRestore);
+      window.removeEventListener("online", onRestore);
+    };
+  }, []);
 
   const canGoOnline = !!me && verified && !incomplete;
 

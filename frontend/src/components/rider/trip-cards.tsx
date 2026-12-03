@@ -16,7 +16,7 @@ import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
 import { SPRING_UI } from "@/components/ui/motion";
-import { api } from "@/lib/api";
+import { api, apiWithRetry } from "@/lib/api";
 import { formatTaka } from "@/lib/format";
 import { haversineKm } from "@/lib/geo";
 import { riderKm, riderMinutes, riderTripStatusLabel, riderVehicleLabel, translateRiderError, useRiderLang } from "@/lib/rider-i18n";
@@ -68,6 +68,7 @@ function useOfferResponder(offer: Offer, onDone: () => void, acceptMsg?: string,
   const { tx } = useRiderLang();
   const now = useNow(500);
   const [busy, setBusy] = useState<"accept" | "decline" | null>(null);
+  const [retryNote, setRetryNote] = useState<string | null>(null);
   const expiredFired = useRef(false);
   const offerKey = `${offer.trip.id}:${offer.expires_at}:${offer.remaining_seconds}`;
   const [anchor, setAnchor] = useState<{ key: string; at: number; remaining: number }>(() => ({
@@ -98,17 +99,26 @@ function useOfferResponder(offer: Offer, onDone: () => void, acceptMsg?: string,
 
   async function respond(kind: "accept" | "decline") {
     setBusy(kind);
+    setRetryNote(null);
     await run(
-      () => api(`/api/rider/offers/${offer.trip.id}/${kind}`, { method: "POST" }),
+      () =>
+        kind === "accept"
+          ? apiWithRetry(`/api/rider/offers/${offer.trip.id}/accept`, {
+              method: "POST",
+              onRetry: (attempt, maxRetries) =>
+                setRetryNote(tx(`Retrying (${attempt}/${maxRetries})…`, `পুনরায় চেষ্টা (${attempt}/${maxRetries})…`)),
+            })
+          : api(`/api/rider/offers/${offer.trip.id}/decline`, { method: "POST" }),
       kind === "accept"
         ? acceptMsg ?? tx("Trip accepted. Head to the pickup.", "ট্রিপ গৃহীত হয়েছে। পিকআপে রওনা দিন।")
         : declineMsg ?? tx("Request rejected", "অনুরোধ বাতিল করা হয়েছে"),
     );
     setBusy(null);
+    setRetryNote(null);
     onDone();
   }
 
-  return { left, progressPct, busy, respond };
+  return { left, progressPct, busy, retryNote, respond };
 }
 
 export function OfferCard({
@@ -123,7 +133,7 @@ export function OfferCard({
   className?: string;
 }) {
   const { lang, tx } = useRiderLang();
-  const { left, progressPct, busy, respond } = useOfferResponder(offer, onDone);
+  const { left, progressPct, busy, retryNote, respond } = useOfferResponder(offer, onDone);
   const t = offer.trip;
   const landmark = (offer.pickup_landmark ?? t.pickup_landmark)?.trim() || null;
 
@@ -278,7 +288,8 @@ export function OfferCard({
             className="h-12 w-full bg-emerald-500 font-semibold text-emerald-950 hover:bg-emerald-400"
             onClick={() => respond("accept")}
           >
-            {busy === "accept" ? <Loader2 className="animate-spin" /> : <Check className="size-4" />} {tx("Accept", "গ্রহণ করুন")}
+            {busy === "accept" ? <Loader2 className="animate-spin" /> : <Check className="size-4" />}{" "}
+            {busy === "accept" && retryNote ? retryNote : tx("Accept", "গ্রহণ করুন")}
           </Button>
         </motion.div>
       </div>
@@ -300,7 +311,7 @@ export function ChainedOfferBanner({
   className?: string;
 }) {
   const { lang, tx } = useRiderLang();
-  const { left, progressPct, busy, respond } = useOfferResponder(
+  const { left, progressPct, busy, retryNote, respond } = useOfferResponder(
     offer,
     onDone,
     tx("Next ride queued! Complete this trip to start it.", "পরবর্তী রাইড কিউ করা হয়েছে! এটি শেষ হলে শুরু হবে।"),
@@ -366,7 +377,7 @@ export function ChainedOfferBanner({
           onClick={() => void respond("accept")}
         >
           {busy === "accept" ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}{" "}
-          {tx("Queue Next Ride", "পরবর্তীটি গ্রহণ করুন")}
+          {busy === "accept" && retryNote ? retryNote : tx("Queue Next Ride", "পরবর্তীটি গ্রহণ করুন")}
         </Button>
       </div>
     </div>
@@ -440,6 +451,7 @@ export function ActiveTripCard({
   const [tollNoteInput, setTollNoteInput] = useState(() => trip.toll_note ?? "");
   const [tollBusy, setTollBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [retryNote, setRetryNote] = useState<string | null>(null);
 
   // Status steps:
   // 1. to_pickup (accepted && !trip.arrived_at)
@@ -462,6 +474,7 @@ export function ActiveTripCard({
     setTollFeeInput(trip.toll_fee ? String(trip.toll_fee) : "");
     setTollNoteInput(trip.toll_note ?? "");
     setActionError(null);
+    setRetryNote(null);
   }, [trip.id, trip.status, stage, trip.toll_fee, trip.toll_note]);
 
   function parsedToll(): { valid: boolean; fee: number; note: string } {
@@ -524,8 +537,20 @@ export function ActiveTripCard({
   async function act(path: string, success: string, json?: unknown) {
     setBusy(true);
     setActionError(null);
+    setRetryNote(null);
     try {
-      await api(`/api/rider/trips/${trip.id}/${path}`, json === undefined ? { method: "POST" } : { json });
+      const critical = path === "arrived" || path === "start" || path === "complete";
+      const req = {
+        ...(json === undefined ? { method: "POST" } : { json }),
+        onRetry: (attempt: number, maxRetries: number) =>
+          setRetryNote(
+            tx(
+              `Connection unstable — retrying (${attempt}/${maxRetries})…`,
+              `সংযোগ অস্থির — পুনরায় চেষ্টা (${attempt}/${maxRetries})…`,
+            ),
+          ),
+      };
+      await (critical ? apiWithRetry(`/api/rider/trips/${trip.id}/${path}`, req) : api(`/api/rider/trips/${trip.id}/${path}`, req));
       toast.success(success);
       onChanged();
     } catch (e) {
@@ -535,6 +560,7 @@ export function ActiveTripCard({
       toast.error(msg);
     } finally {
       setBusy(false);
+      setRetryNote(null);
       setConfirmFar(false);
     }
   }
@@ -941,6 +967,13 @@ export function ActiveTripCard({
         </div>
       )}
 
+      {retryNote && (
+        <Alert className="border-amber-400/40 bg-amber-400/10 py-2 text-xs text-amber-200" data-testid="retrying-transition-alert">
+          <Loader2 className="size-3.5 animate-spin" />
+          <AlertDescription className="text-xs text-amber-200">{retryNote}</AlertDescription>
+        </Alert>
+      )}
+
       {actionError && (
         <Alert variant="destructive">
           <AlertDescription className="break-words">{actionError}</AlertDescription>
@@ -989,7 +1022,10 @@ export function ActiveTripCard({
             onClick={handleAction}
           >
             {busy ? (
-              <Loader2 className="size-5 animate-spin" />
+              <>
+                <Loader2 className="size-5 animate-spin" />
+                {retryNote && <span className="ml-1.5 text-sm">{retryNote}</span>}
+              </>
             ) : stage === "to_pickup" ? (
               <>
                 <MapPin className="size-5 mr-1.5" />
@@ -1106,6 +1142,7 @@ export function ActiveTripCard({
 
 export function CollectCard({ trip, onDone }: { trip: Trip; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
+  const [retryNote, setRetryNote] = useState<string | null>(null);
   const [editingToll, setEditingToll] = useState(false);
   const p = trip.payment!;
   const initialToll = p.toll_fee ?? trip.toll_fee ?? 0;
@@ -1212,21 +1249,24 @@ export function CollectCard({ trip, onDone }: { trip: Trip; onDone: () => void }
               return;
             }
             setBusy(true);
+            setRetryNote(null);
             const hasChangedToll = editingToll && (draftToll !== initialToll || tollNote.trim() !== (trip.toll_note ?? ""));
             const ok = await run(
               () =>
-                api(
-                  `/api/rider/trips/${trip.id}/collect`,
-                  hasChangedToll ? { json: { toll_fee: draftToll, toll_note: tollNote.trim() } } : { method: "POST" },
-                ),
+                apiWithRetry(`/api/rider/trips/${trip.id}/collect`, {
+                  ...(hasChangedToll ? { json: { toll_fee: draftToll, toll_note: tollNote.trim() } } : { method: "POST" }),
+                  onRetry: (attempt, maxRetries) =>
+                    setRetryNote(tx(`Retrying (${attempt}/${maxRetries})…`, `পুনরায় চেষ্টা (${attempt}/${maxRetries})…`)),
+                }),
               tx("Cash confirmed", "নগদ গ্রহণ নিশ্চিত হয়েছে"),
             );
             setBusy(false);
+            setRetryNote(null);
             if (ok) onDone();
           }}
         >
           {busy ? <Loader2 className="animate-spin" /> : <Check className="mr-1.5 size-5" />}{" "}
-          {tx("Cash received", "নগদ বুঝে পেয়েছি")}
+          {busy && retryNote ? retryNote : tx("Cash received", "নগদ বুঝে পেয়েছি")}
         </Button>
       </motion.div>
     </div>

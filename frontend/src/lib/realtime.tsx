@@ -40,15 +40,23 @@ const EVENT_KEYS: Record<string, string[]> = {
 /** Events worth a sound even when the tab is visible. */
 const URGENT = new Set(["offer.new", "alert.new", "alert.escalated"]);
 
-const RealtimeContext = createContext({ connected: false });
+export type ConnectionStatus = "live" | "reconnecting" | "offline";
+export const CONNECTIVITY_RESTORED_EVENT = "cholo:connectivity-restored";
+
+const RealtimeContext = createContext<{ connected: boolean; status: ConnectionStatus }>({
+  connected: false,
+  status: "reconnecting",
+});
 
 export function useRealtime() {
   return useContext(RealtimeContext);
 }
 
-/** Polling interval to use alongside the socket: slow when live, fast when disconnected. */
+/** Polling interval to use alongside the socket: slow when live, fast when disconnected (paused when browser is offline). */
 export function useLiveInterval(fastMs = 3000, slowMs = 30000) {
-  return useRealtime().connected ? slowMs : fastMs;
+  const { connected, status } = useRealtime();
+  if (status === "offline") return slowMs;
+  return connected ? slowMs : fastMs;
 }
 
 function wsUrl() {
@@ -59,6 +67,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
   const session = useSession();
   const { mutate } = useSWRConfig();
   const [connected, setConnected] = useState(false);
+  const [browserOnline, setBrowserOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
   // A support agent connects only once approved; until then their pages poll instead.
   const profileId =
     session.status === "authenticated" && (session.profile.role !== "support" || session.profile.approval_status === "approved")
@@ -66,7 +75,25 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       : null;
 
   useEffect(() => {
-    if (!profileId) return;
+    const onOnline = () => {
+      setBrowserOnline(true);
+      void mutate((key) => typeof key === "string" && key.startsWith("/api/"));
+      window.dispatchEvent(new CustomEvent(CONNECTIVITY_RESTORED_EVENT));
+    };
+    const onOffline = () => {
+      setBrowserOnline(false);
+      setConnected(false);
+    };
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, [mutate]);
+
+  useEffect(() => {
+    if (!profileId || !browserOnline) return;
     let ws: WebSocket | null = null;
     let stopped = false;
     let attempt = 0;
@@ -92,6 +119,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     };
 
     const connect = () => {
+      if (stopped || (typeof navigator !== "undefined" && navigator.onLine === false)) return;
       ws = new WebSocket(wsUrl());
       ws.onopen = () => ws?.send(JSON.stringify({ type: "auth", token: getToken() }));
       ws.onmessage = (e) => {
@@ -105,6 +133,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
           attempt = 0;
           setConnected(true);
           void revalidate(["/api/"]); // catch up on anything missed while disconnected
+          window.dispatchEvent(new CustomEvent(CONNECTIVITY_RESTORED_EVENT));
         } else if (event.type !== "pong") {
           handle(event);
         }
@@ -117,15 +146,28 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       };
     };
 
+    const onVisibility = () => {
+      if (document.visibilityState === "visible" && (!ws || ws.readyState === WebSocket.CLOSED)) {
+        attempt = 0;
+        clearTimeout(retryTimer);
+        connect();
+        void revalidate(["/api/"]);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
     connect();
     const ping = setInterval(() => ws?.readyState === WebSocket.OPEN && ws.send("ping"), 25000);
     return () => {
       stopped = true;
+      document.removeEventListener("visibilitychange", onVisibility);
       clearTimeout(retryTimer);
       clearInterval(ping);
       ws?.close();
     };
-  }, [profileId, mutate]);
+  }, [profileId, browserOnline, mutate]);
 
-  return <RealtimeContext.Provider value={{ connected: connected && !!profileId }}>{children}</RealtimeContext.Provider>;
+  const effectiveConnected = connected && browserOnline && !!profileId;
+  const status: ConnectionStatus = !browserOnline ? "offline" : effectiveConnected ? "live" : "reconnecting";
+  return <RealtimeContext.Provider value={{ connected: effectiveConnected, status }}>{children}</RealtimeContext.Provider>;
 }

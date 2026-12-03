@@ -5,7 +5,7 @@ from collections import defaultdict
 from datetime import timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Header, HTTPException, Query, status
 from sqlalchemy import case, func, or_, select
 
 from app.brta import normalize_driving_license, normalize_plate
@@ -17,7 +17,7 @@ from app.routers.auth import phone_taken
 from app.schemas import ChainingIn, PassengerRateIn, RiderCancelIn, RiderContactIn, RiderOnboardingVehicleIn, RiderSafetyIn, AutoDriveIn, LocationIn, MessageIn, OfferOut, OnlineIn, RiderMe, TollIn, TripOut, iso_utc, live_eta_min, normalize_phone, rider_rating, trip_out, vehicle_out
 from app.security import DB, CurrentRider, verify_password
 from app.realtime import ADMINS, emit
-from app.services import alerts, availability, demand, documents, messages, payments, pricing, weather
+from app.services import alerts, availability, demand, documents, idempotency, messages, payments, pricing, weather
 from app.services import trips as trip_service
 from app.services.zones import all_zones
 
@@ -243,10 +243,20 @@ def current_offer(db: DB, rider: CurrentRider):
 
 
 @router.post("/offers/{trip_id}/accept", response_model=TripOut)
-def accept(trip_id: str, db: DB, rider: CurrentRider):
-    trip = trip_service.accept(db, _offered_trip(db, rider, trip_id), rider)
-    db.commit()
-    return trip_out(db, trip, for_rider=True)
+def accept(
+    trip_id: str,
+    db: DB,
+    rider: CurrentRider,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key", max_length=120)] = None,
+):
+    return idempotency.run_idempotent_trip_action(
+        db,
+        rider_id=rider.id,
+        action="accept",
+        trip_id=trip_id,
+        idempotency_key=idempotency_key,
+        execute=lambda: trip_out(db, trip_service.accept(db, _offered_trip(db, rider, trip_id), rider), for_rider=True),
+    )
 
 
 @router.post("/offers/{trip_id}/decline")
@@ -263,17 +273,37 @@ def active(db: DB, rider: CurrentRider):
 
 
 @router.post("/trips/{trip_id}/arrived", response_model=TripOut)
-def arrived(trip_id: str, db: DB, rider: CurrentRider):
-    trip = trip_service.arrived(db, _assigned_trip(db, rider, trip_id), rider)
-    db.commit()
-    return trip_out(db, trip, for_rider=True)
+def arrived(
+    trip_id: str,
+    db: DB,
+    rider: CurrentRider,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key", max_length=120)] = None,
+):
+    return idempotency.run_idempotent_trip_action(
+        db,
+        rider_id=rider.id,
+        action="arrived",
+        trip_id=trip_id,
+        idempotency_key=idempotency_key,
+        execute=lambda: trip_out(db, trip_service.arrived(db, _assigned_trip(db, rider, trip_id), rider), for_rider=True),
+    )
 
 
 @router.post("/trips/{trip_id}/start", response_model=TripOut)
-def start(trip_id: str, db: DB, rider: CurrentRider):
-    trip = trip_service.start(db, _assigned_trip(db, rider, trip_id))
-    db.commit()
-    return trip_out(db, trip, for_rider=True)
+def start(
+    trip_id: str,
+    db: DB,
+    rider: CurrentRider,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key", max_length=120)] = None,
+):
+    return idempotency.run_idempotent_trip_action(
+        db,
+        rider_id=rider.id,
+        action="start",
+        trip_id=trip_id,
+        idempotency_key=idempotency_key,
+        execute=lambda: trip_out(db, trip_service.start(db, _assigned_trip(db, rider, trip_id)), for_rider=True),
+    )
 
 
 @router.post("/trips/{trip_id}/toll", response_model=TripOut)
@@ -292,16 +322,31 @@ def update_toll(trip_id: str, body: TollIn, db: DB, rider: CurrentRider):
 
 
 @router.post("/trips/{trip_id}/complete", response_model=TripOut)
-def complete(trip_id: str, db: DB, rider: CurrentRider, body: TollIn | None = None):
-    trip = _assigned_trip(db, rider, trip_id)
-    if body is not None:
-        try:
-            payments.apply_toll(trip, body.toll_fee, body.toll_note)
-        except ValueError as exc:
-            raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
-    trip = trip_service.complete(db, trip)
-    db.commit()
-    return trip_out(db, trip, for_rider=True)
+def complete(
+    trip_id: str,
+    db: DB,
+    rider: CurrentRider,
+    body: TollIn | None = None,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key", max_length=120)] = None,
+):
+    def _do_complete() -> TripOut:
+        trip = _assigned_trip(db, rider, trip_id)
+        if body is not None:
+            try:
+                payments.apply_toll(trip, body.toll_fee, body.toll_note)
+            except ValueError as exc:
+                raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+        completed = trip_service.complete(db, trip)
+        return trip_out(db, completed, for_rider=True)
+
+    return idempotency.run_idempotent_trip_action(
+        db,
+        rider_id=rider.id,
+        action="complete",
+        trip_id=trip_id,
+        idempotency_key=idempotency_key,
+        execute=_do_complete,
+    )
 
 
 @router.post("/trips/{trip_id}/sos", response_model=TripOut)

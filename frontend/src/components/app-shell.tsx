@@ -174,26 +174,59 @@ function RiderProfileButton({ profile }: { profile: Profile }) {
 }
 
 function LiveIndicator({ isRider }: { isRider?: boolean }) {
-  const { connected } = useRealtime();
+  const { status } = useRealtime();
   const { isBn } = useRiderLang();
   const bn = !!isRider && isBn;
+
+  const text =
+    status === "live"
+      ? bn
+        ? "লাইভ"
+        : "Live"
+      : status === "offline"
+        ? bn
+          ? "অফলাইন"
+          : "Offline"
+        : bn
+          ? "পুনঃসংযোগ"
+          : "Reconnecting";
+
+  const tooltipText =
+    status === "live"
+      ? bn
+        ? "রিয়েল-টাইম আপডেট চালু আছে"
+        : "Real-time updates are on"
+      : status === "offline"
+        ? bn
+          ? "ইন্টারনেট সংযোগ বিচ্ছিন্ন; পুনরায় যুক্ত হলেই সিঙ্ক হবে"
+          : "No internet connection; will sync automatically once back online"
+        : bn
+          ? "লাইভ সংযোগ পুনঃস্থাপন হচ্ছে; প্রতি কয়েক সেকেন্ডে রিফ্রেশ হচ্ছে"
+          : "Reconnecting live socket; refreshing every few seconds";
+
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <span className="hidden items-center gap-1.5 text-xs text-muted-foreground sm:inline-flex" role="status">
-          <span className={cn("size-2 rounded-full", connected ? "bg-emerald-400" : "animate-pulse bg-amber-400")} />
-          {connected ? (bn ? "লাইভ" : "Live") : bn ? "পুনঃসংযোগ হচ্ছে" : "Reconnecting"}
+        <span
+          data-testid="live-connection-indicator"
+          data-status={status}
+          className={cn(
+            isRider
+              ? "inline-flex shrink-0 items-center gap-1 rounded-full border border-border/70 bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground sm:gap-1.5 sm:px-2 sm:text-xs"
+              : "hidden items-center gap-1.5 text-xs text-muted-foreground sm:inline-flex",
+          )}
+          role="status"
+        >
+          <span
+            className={cn(
+              "size-1.5 shrink-0 rounded-full sm:size-2",
+              status === "live" ? "bg-emerald-400" : status === "offline" ? "bg-red-500" : "animate-pulse bg-amber-400",
+            )}
+          />
+          <span className="max-w-[78px] truncate sm:max-w-none">{text}</span>
         </span>
       </TooltipTrigger>
-      <TooltipContent>
-        {connected
-          ? bn
-            ? "রিয়েল-টাইম আপডেট চালু আছে"
-            : "Real-time updates are on"
-          : bn
-            ? "লাইভ সংযোগ বিচ্ছিন্ন; প্রতি কয়েক সেকেন্ডে রিফ্রেশ হচ্ছে"
-            : "Live connection lost; refreshing every few seconds"}
-      </TooltipContent>
+      <TooltipContent>{tooltipText}</TooltipContent>
     </Tooltip>
   );
 }

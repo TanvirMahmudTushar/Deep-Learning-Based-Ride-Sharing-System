@@ -224,6 +224,8 @@ const ERROR_PATTERNS: [RegExp, string][] = [
   [/could not open the file/i, "ফাইলটি খোলা যায়নি"],
   [/message not sent/i, "মেসেজ পাঠানো যায়নি"],
   [/network error|failed to fetch/i, "নেটওয়ার্ক ত্রুটি, আবার চেষ্টা করুন"],
+  [/you appear to be offline/i, "আপনি অফলাইনে আছেন। মোবাইল ডাটা চালু করে আবার চেষ্টা করুন।"],
+  [/timed out|aborted/i, "সংযোগে সময় বেশি লাগছে, আবার চেষ্টা করুন।"],
   [/suspended/i, "আপনার অ্যাকাউন্ট স্থগিত রয়েছে"],
   [/valid bangladesh mobile|valid phone number/i, "সঠিক বাংলাদেশি মোবাইল নম্বর দিন (+88013–019, যেমন +8801712345678)"],
   [/valid brta driving licence/i, "সঠিক BRTA ড্রাইভিং লাইসেন্স নম্বর দিন (যেমন DK-0451278C00012 বা DK-0451278)"],
