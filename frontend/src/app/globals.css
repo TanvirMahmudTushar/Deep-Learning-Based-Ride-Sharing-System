@@ -319,6 +319,12 @@ body.rider-daylight [class*="border-red-400"],
 body.rider-daylight [class*="border-red-500"] {
   border-color: #dc2626 !important;
 }
+body.rider-daylight [class*="bg-emerald-950"] {
+  background-color: #ecfdf5 !important;
+}
+body.rider-daylight [role="switch"][aria-disabled="true"] {
+  opacity: 0.94 !important;
+}
 body.rider-daylight [data-slot="switch"][data-state="unchecked"] {
   background-color: #cbd5e1 !important;
   border: 1.5px solid #475569 !important;
