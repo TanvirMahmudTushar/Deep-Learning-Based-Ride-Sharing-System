@@ -468,3 +468,102 @@ def test_rider_cancel_endpoint_accepts_structured_reasons(client, user_h, rider_
     assert ok.status_code == 200, ok.text
     assert "Vehicle issue" in ok.json()["cancel_reason"]
     assert "Flat tire" in ok.json()["cancel_reason"]
+
+
+def test_chained_offer_near_dropoff_accept_and_auto_activate(client, user_h, rider_h, monkeypatch):
+    from sqlalchemy import update
+
+    monkeypatch.setattr(settings, "min_trip_duration_seconds", 0.0)
+    with SessionLocal() as db:
+        db.execute(update(Rider).where(Rider.is_simulated.is_(True)).values(is_online=False))
+        db.commit()
+
+    # Register a second passenger to request the chained trip while passenger 1 is ongoing.
+    p2_reg = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Second Chained Passenger",
+            "email": "chained-pax2@example.com",
+            "phone": "01788776655",
+            "password": "password123",
+            "role": "user",
+            "otp": "000000",
+        },
+    )
+    assert p2_reg.status_code == 201
+    pax2_h = {"Authorization": f"Bearer {p2_reg.json()['token']}"}
+
+    pickup1 = {"lat": 23.7810, "lng": 90.4150}  # Gulshan
+    drop1 = {"lat": 23.7465, "lng": 90.3745}    # Dhanmondi (~5.6 km away)
+    pickup2 = {"lat": 23.7480, "lng": 90.3760}  # ~220 m from drop1
+    drop2 = {"lat": 23.7630, "lng": 90.3890}
+
+    assert client.post("/api/rider/online", headers=rider_h, json={"is_online": True, **pickup1}).status_code == 200
+    t1 = client.post("/api/trips", headers=user_h, json={"pickup": pickup1, "drop": drop1, "vehicle_type": "bike"}).json()
+    assert client.post(f"/api/rider/offers/{t1['id']}/accept", headers=rider_h).status_code == 200
+    assert client.post(f"/api/rider/trips/{t1['id']}/start", headers=rider_h).status_code == 200
+
+    # Far from drop1 (~3 km remaining): should not receive chained offers yet.
+    assert client.post("/api/rider/location", headers=rider_h, json={"lat": 23.7650, "lng": 90.3980}).status_code == 200
+    too_far = client.post("/api/trips", headers=pax2_h, json={"pickup": pickup2, "drop": drop2, "vehicle_type": "bike"})
+    assert too_far.status_code == 409
+
+    # Move rider within <= 800 m of drop1 (~300 m away).
+    near_drop = {"lat": 23.7482, "lng": 90.3768}
+    assert client.post("/api/rider/location", headers=rider_h, json=near_drop).status_code == 200
+
+    # Chaining toggle OFF blocks chained offer without dropping online state.
+    off_res = client.post("/api/rider/chaining", headers=rider_h, json={"enabled": False})
+    assert off_res.status_code == 200 and off_res.json()["accepts_chained_offers"] is False
+    disabled_req = client.post("/api/trips", headers=pax2_h, json={"pickup": pickup2, "drop": drop2, "vehicle_type": "bike"})
+    assert disabled_req.status_code == 409
+
+    # Re-enable chaining: declining a chained offer cancels/advances without affecting active ongoing trip t1.
+    on_res = client.post("/api/rider/chaining", headers=rider_h, json={"enabled": True})
+    assert on_res.status_code == 200 and on_res.json()["accepts_chained_offers"] is True
+
+    t_dec = client.post("/api/trips", headers=pax2_h, json={"pickup": pickup2, "drop": drop2, "vehicle_type": "bike"}).json()
+    assert client.post(f"/api/rider/offers/{t_dec['id']}/decline", headers=rider_h).status_code == 200
+    assert client.get(f"/api/trips/{t_dec['id']}", headers=pax2_h).json()["status"] == "cancelled"
+    assert client.get("/api/rider/active", headers=rider_h).json()["id"] == t1["id"]
+
+    # Request t2 while still near drop-off and accept into queued state.
+    t2_res = client.post("/api/trips", headers=pax2_h, json={"pickup": pickup2, "drop": drop2, "vehicle_type": "bike"})
+    assert t2_res.status_code == 201, t2_res.text
+    t2 = t2_res.json()
+
+    offer = client.get("/api/rider/offer", headers=rider_h).json()
+    assert offer is not None
+    assert offer["trip"]["id"] == t2["id"]
+    assert offer["is_chained"] is True
+
+    # Accept into queued state while t1 remains the active ongoing ride.
+    acc2 = client.post(f"/api/rider/offers/{t2['id']}/accept", headers=rider_h)
+    assert acc2.status_code == 200
+    assert acc2.json()["queued_after_trip_id"] == t1["id"]
+
+    active_now = client.get("/api/rider/active", headers=rider_h).json()
+    assert active_now["id"] == t1["id"] and active_now["status"] == "ongoing"
+    me_now = client.get("/api/rider/me", headers=rider_h).json()
+    assert me_now["queued_trip"]["id"] == t2["id"]
+
+    # Cannot mark queued trip arrived prematurely before completing t1.
+    assert client.post(f"/api/rider/trips/{t2['id']}/arrived", headers=rider_h).status_code == 409
+
+    # Completing t1 automatically activates t2 as the active trip.
+    assert client.post("/api/rider/location", headers=rider_h, json=drop1).status_code == 200
+    done1 = client.post(f"/api/rider/trips/{t1['id']}/complete", headers=rider_h)
+    assert done1.status_code == 200 and done1.json()["status"] == "completed"
+
+    next_active = client.get("/api/rider/active", headers=rider_h).json()
+    assert next_active["id"] == t2["id"]
+    assert next_active["status"] == "accepted"
+    assert next_active["queued_after_trip_id"] is None
+    assert client.get("/api/rider/me", headers=rider_h).json()["queued_trip"] is None
+
+    # Clean up t1 cash collection and t2 so subsequent tests see a clean slate.
+    assert client.post(f"/api/rider/trips/{t1['id']}/collect", headers=rider_h).status_code == 200
+    assert client.post(f"/api/trips/{t2['id']}/cancel", headers=pax2_h, json={}).status_code == 200
+    with SessionLocal() as db:
+        db.execute(update(Rider).where(Rider.is_simulated.is_(True)).values(is_online=True))
+        db.commit()

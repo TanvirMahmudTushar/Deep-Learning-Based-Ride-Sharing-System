@@ -75,7 +75,7 @@ def tick(db: Session) -> None:
         rider = db.get(Rider, trip.offered_rider_id)
         trip_service.accept(db, trip, rider)
 
-    moving = db.scalars(select(Trip).where(Trip.status.in_(("accepted", "ongoing")))).all()
+    moving = db.scalars(select(Trip).where(Trip.status.in_(("accepted", "ongoing")), Trip.queued_after_trip_id.is_(None))).all()
     for trip in moving:
         if trip.rider and trip_service.is_simulated(trip):
             _drive(db, trip)

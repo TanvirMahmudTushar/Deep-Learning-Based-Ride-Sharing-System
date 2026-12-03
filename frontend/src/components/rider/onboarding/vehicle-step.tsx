@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SPRING_UI } from "@/components/ui/motion";
 import { api } from "@/lib/api";
+import { isValidDrivingLicense, normalizeDrivingLicense } from "@/lib/brta";
 import { VEHICLE_COLOR } from "@/lib/format";
 import { riderVehicleLabel, translateRiderError, useRiderLang } from "@/lib/rider-i18n";
 import { cn } from "@/lib/utils";
@@ -33,6 +34,16 @@ export function VehicleStep({ me, onSaved }: { me: RiderMe; onSaved: (updated: R
     ev.preventDefault();
     const form = new FormData(ev.currentTarget);
     const field = (k: string) => String(form.get(k) ?? "").trim();
+    const rawLicense = field("license_no");
+    if (!isValidDrivingLicense(rawLicense)) {
+      setError(
+        tx(
+          "Enter a valid BRTA Driving Licence number (e.g. DK-0451278C00012 or DK-0451278).",
+          "সঠিক BRTA ড্রাইভিং লাইসেন্স নম্বর দিন (যেমন DK-0451278C00012 বা DK-0451278)।",
+        ),
+      );
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -43,7 +54,7 @@ export function VehicleStep({ me, onSaved }: { me: RiderMe; onSaved: (updated: R
           plate_no: field("plate_no"),
           color: field("color"),
           registration_no: field("registration_no"),
-          license_no: field("license_no"),
+          license_no: normalizeDrivingLicense(rawLicense),
         },
       });
       toast.success(tx("Vehicle details saved", "গাড়ির তথ্য সংরক্ষণ করা হয়েছে"));
@@ -141,7 +152,17 @@ export function VehicleStep({ me, onSaved }: { me: RiderMe; onSaved: (updated: R
         </div>
         <div className="space-y-2">
           <Label htmlFor="license_no">{tx("Driving licence number", "ড্রাইভিং লাইসেন্স নম্বর")}</Label>
-          <Input id="license_no" name="license_no" required minLength={2} defaultValue={me.license_no ?? ""} />
+          <Input
+            id="license_no"
+            name="license_no"
+            required
+            minLength={7}
+            defaultValue={me.license_no ?? ""}
+            placeholder="DK-0451278C00012"
+          />
+          <p className="text-[11px] text-muted-foreground">
+            {tx("BRTA Smart Card format: e.g. DK-0451278C00012 or DK-0451278", "BRTA স্মার্ট কার্ড ফরম্যাট: যেমন DK-0451278C00012 বা DK-0451278")}
+          </p>
         </div>
       </div>
 

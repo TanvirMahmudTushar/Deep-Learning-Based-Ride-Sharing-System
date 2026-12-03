@@ -48,25 +48,10 @@ from app.services import documents
 from app.services.predictors import eta_predictor
 from app.services.pricing import fare_breakdown
 from app.services.routing import DETOUR_FACTOR
+from app.services.zones import ZONES, ZONE_WEIGHT
 
 log = logging.getLogger(__name__)
 
-ZONES = [
-    (1, "Gulshan", 23.7808, 90.4167),
-    (2, "Banani", 23.7937, 90.4043),
-    (3, "Dhanmondi", 23.7461, 90.3742),
-    (4, "Mirpur", 23.8223, 90.3654),
-    (5, "Uttara", 23.8759, 90.3795),
-    (6, "Motijheel", 23.7330, 90.4172),
-    (7, "Mohakhali", 23.7781, 90.4007),
-    (8, "Bashundhara", 23.8193, 90.4526),
-    (9, "Farmgate", 23.7577, 90.3897),
-    (10, "Old Dhaka", 23.7086, 90.4060),
-    (11, "Rampura", 23.7612, 90.4224),
-    (12, "Mohammadpur", 23.7662, 90.3589),
-]
-# Relative demand per zone (business districts busier).
-ZONE_WEIGHT = {1: 1.6, 2: 1.3, 3: 1.4, 4: 1.2, 5: 1.1, 6: 1.5, 7: 1.1, 8: 0.9, 9: 1.3, 10: 0.8, 11: 0.8, 12: 0.9}
 # Share of requests by local hour: morning and evening peaks.
 HOUR_WEIGHT = [0.2, 0.1, 0.1, 0.1, 0.2, 0.5, 1.0, 1.8, 2.6, 2.8, 2.0, 1.6, 1.5, 1.6, 1.5, 1.6, 2.0, 2.6, 3.0, 2.8, 2.2, 1.5, 0.9, 0.5]
 VEHICLE_MIX = {"bike": 0.5, "cng": 0.28, "car": 0.22}
@@ -134,8 +119,10 @@ DEFAULT_REPLIES = [
 
 def seed_reference(db: Session) -> None:
     """Zones and pricing rules: needed in every mode, added only if missing."""
-    if not db.scalar(select(Zone.id).limit(1)):
-        db.add_all(Zone(id=i, name=n, center_lat=lat, center_lng=lng) for i, n, lat, lng in ZONES)
+    existing_zone_ids = set(db.scalars(select(Zone.id)))
+    missing_zones = [Zone(id=i, name=n, center_lat=lat, center_lng=lng) for i, n, lat, lng in ZONES if i not in existing_zone_ids]
+    if missing_zones:
+        db.add_all(missing_zones)
     if not db.scalar(select(PricingRule.id).limit(1)):
         db.add_all(
             PricingRule(id=i, vehicle_type=vt, base_fare=b, per_km=km, per_min=m, min_fare=mn, max_multiplier=mx, commission_pct=c)

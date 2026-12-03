@@ -5,19 +5,19 @@ from collections import defaultdict
 from datetime import timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Header, HTTPException, Query, status
 from sqlalchemy import case, func, or_, select
 
-from app.brta import normalize_plate
+from app.brta import normalize_driving_license, normalize_plate
 from app.config import settings
 from app.db import local_day_start, utcnow
 from app.geo import haversine_km
 from app.models import DemandForecast, MatchScore, PassengerRating, Payment, Profile, Rider, Trip, Vehicle
 from app.routers.auth import phone_taken
-from app.schemas import PassengerRateIn, RiderCancelIn, RiderContactIn, RiderOnboardingVehicleIn, RiderSafetyIn, AutoDriveIn, LocationIn, MessageIn, OfferOut, OnlineIn, RiderMe, TripOut, iso_utc, live_eta_min, normalize_phone, rider_rating, trip_out, vehicle_out
+from app.schemas import ChainingIn, PassengerRateIn, RiderCancelIn, RiderContactIn, RiderOnboardingVehicleIn, RiderSafetyIn, AutoDriveIn, LocationIn, MessageIn, OfferOut, OnlineIn, RiderMe, TollIn, TripOut, iso_utc, live_eta_min, normalize_phone, rider_rating, trip_out, vehicle_out
 from app.security import DB, CurrentRider, verify_password
 from app.realtime import ADMINS, emit
-from app.services import alerts, availability, demand, documents, messages, payments, pricing, weather
+from app.services import alerts, availability, demand, documents, idempotency, messages, payments, pricing, weather
 from app.services import trips as trip_service
 from app.services.zones import all_zones
 
@@ -73,6 +73,7 @@ def me(db: DB, rider: CurrentRider):
     )
     ready, missing = documents.verification_ready(db, rider)
     active_trip = trip_service.active_trip_for_rider(db, rider.id)
+    queued_trip = trip_service.queued_trip_for_rider(db, rider.id) if is_verified else None
     return RiderMe(
         id=rider.id,
         full_name=rider.profile.full_name,
@@ -95,7 +96,9 @@ def me(db: DB, rider: CurrentRider):
         missing_documents=missing,
         commission_due=payments.rider_balance(db, rider.id)["commission_due"] if is_verified else 0.0,
         avatar_url=f"/api/documents/{rider.profile.avatar_doc_id}/file" if rider.profile.avatar_doc_id else None,
-        live_eta_min=live_eta_min(active_trip) if active_trip else None,
+        live_eta_min=live_eta_min(active_trip, db) if active_trip else None,
+        accepts_chained_offers=rider.accepts_chained_offers is not False,
+        queued_trip=trip_out(db, queued_trip, for_rider=True) if queued_trip else None,
     )
 
 
@@ -127,7 +130,7 @@ def save_onboarding_vehicle(body: RiderOnboardingVehicleIn, db: DB, rider: Curre
     )
     if taken:
         raise HTTPException(status.HTTP_409_CONFLICT, "A vehicle with this plate number is already registered")
-    rider.license_no = body.license_no.strip()
+    rider.license_no = normalize_driving_license(body.license_no)
     v = rider.vehicle
     if v is None:
         v = Vehicle(
@@ -167,7 +170,7 @@ def set_online(body: OnlineIn, db: DB, rider: CurrentRider):
             rider.current_lat, rider.current_lng = body.lat, body.lng
         if rider.current_lat is None:
             raise HTTPException(422, "Allow location access (or set your position on the map) before going online")
-    elif trip_service.active_trip_for_rider(db, rider.id):
+    elif trip_service.active_trip_for_rider(db, rider.id) or trip_service.queued_trip_for_rider(db, rider.id):
         raise HTTPException(status.HTTP_409_CONFLICT, "Finish your current trip before going offline")
     else:
         pending = db.scalar(select(Trip).where(Trip.status == "requested", Trip.offered_rider_id == rider.id))
@@ -176,6 +179,13 @@ def set_online(body: OnlineIn, db: DB, rider: CurrentRider):
     rider.is_online = body.is_online
     rider.last_seen = utcnow()
     emit(db, ADMINS, "live.changed", coalesce="admin-live")
+    db.commit()
+    return me(db, rider)
+
+
+@router.post("/chaining", response_model=RiderMe)
+def set_chaining(body: ChainingIn, db: DB, rider: CurrentRider):
+    rider.accepts_chained_offers = body.enabled
     db.commit()
     return me(db, rider)
 
@@ -202,11 +212,18 @@ def current_offer(db: DB, rider: CurrentRider):
         trip_service.decline(db, trip, rider)
         db.commit()
         return None
-    pickup_dist = (
-        round(haversine_km((rider.current_lat, rider.current_lng), (trip.pickup_lat, trip.pickup_lng)), 2)
-        if rider.current_lat is not None and rider.current_lng is not None
-        else 0.0
+    active = trip_service.active_trip_for_rider(db, rider.id)
+    is_chained = bool(active and active.status == "ongoing")
+    origin = (
+        (active.drop_lat, active.drop_lng)
+        if is_chained and active is not None
+        else (
+            (rider.current_lat, rider.current_lng)
+            if rider.current_lat is not None and rider.current_lng is not None
+            else None
+        )
     )
+    pickup_dist = round(haversine_km(origin, (trip.pickup_lat, trip.pickup_lng)), 2) if origin else 0.0
     now = utcnow()
     expires_at = trip.offered_at + timedelta(seconds=settings.offer_timeout_seconds)
     remaining = max(0.0, (expires_at - now).total_seconds())
@@ -218,16 +235,28 @@ def current_offer(db: DB, rider: CurrentRider):
         expires_at=expires_at,
         remaining_seconds=round(remaining, 2),
         pickup_distance_km=pickup_dist,
+        pickup_landmark=(trip.pickup_landmark or "").strip() or None,
         estimated_earning=estimated_earning,
         commission_pct=pct,
+        is_chained=is_chained,
     )
 
 
 @router.post("/offers/{trip_id}/accept", response_model=TripOut)
-def accept(trip_id: str, db: DB, rider: CurrentRider):
-    trip = trip_service.accept(db, _offered_trip(db, rider, trip_id), rider)
-    db.commit()
-    return trip_out(db, trip, for_rider=True)
+def accept(
+    trip_id: str,
+    db: DB,
+    rider: CurrentRider,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key", max_length=120)] = None,
+):
+    return idempotency.run_idempotent_trip_action(
+        db,
+        rider_id=rider.id,
+        action="accept",
+        trip_id=trip_id,
+        idempotency_key=idempotency_key,
+        execute=lambda: trip_out(db, trip_service.accept(db, _offered_trip(db, rider, trip_id), rider), for_rider=True),
+    )
 
 
 @router.post("/offers/{trip_id}/decline")
@@ -244,24 +273,80 @@ def active(db: DB, rider: CurrentRider):
 
 
 @router.post("/trips/{trip_id}/arrived", response_model=TripOut)
-def arrived(trip_id: str, db: DB, rider: CurrentRider):
-    trip = trip_service.arrived(db, _assigned_trip(db, rider, trip_id), rider)
-    db.commit()
-    return trip_out(db, trip, for_rider=True)
+def arrived(
+    trip_id: str,
+    db: DB,
+    rider: CurrentRider,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key", max_length=120)] = None,
+):
+    return idempotency.run_idempotent_trip_action(
+        db,
+        rider_id=rider.id,
+        action="arrived",
+        trip_id=trip_id,
+        idempotency_key=idempotency_key,
+        execute=lambda: trip_out(db, trip_service.arrived(db, _assigned_trip(db, rider, trip_id), rider), for_rider=True),
+    )
 
 
 @router.post("/trips/{trip_id}/start", response_model=TripOut)
-def start(trip_id: str, db: DB, rider: CurrentRider):
-    trip = trip_service.start(db, _assigned_trip(db, rider, trip_id))
+def start(
+    trip_id: str,
+    db: DB,
+    rider: CurrentRider,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key", max_length=120)] = None,
+):
+    return idempotency.run_idempotent_trip_action(
+        db,
+        rider_id=rider.id,
+        action="start",
+        trip_id=trip_id,
+        idempotency_key=idempotency_key,
+        execute=lambda: trip_out(db, trip_service.start(db, _assigned_trip(db, rider, trip_id)), for_rider=True),
+    )
+
+
+@router.post("/trips/{trip_id}/toll", response_model=TripOut)
+def update_toll(trip_id: str, body: TollIn, db: DB, rider: CurrentRider):
+    trip = _assigned_trip(db, rider, trip_id)
+    if trip.status not in ("ongoing", "completed"):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Tolls can only be logged during or right after an ongoing trip")
+    try:
+        payments.apply_toll(trip, body.toll_fee, body.toll_note)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    emit(db, trip.user_id, "trip.updated", trip_id=trip.id, status=trip.status)
+    emit(db, ADMINS, "payments.changed")
     db.commit()
     return trip_out(db, trip, for_rider=True)
 
 
 @router.post("/trips/{trip_id}/complete", response_model=TripOut)
-def complete(trip_id: str, db: DB, rider: CurrentRider):
-    trip = trip_service.complete(db, _assigned_trip(db, rider, trip_id))
-    db.commit()
-    return trip_out(db, trip, for_rider=True)
+def complete(
+    trip_id: str,
+    db: DB,
+    rider: CurrentRider,
+    body: TollIn | None = None,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key", max_length=120)] = None,
+):
+    def _do_complete() -> TripOut:
+        trip = _assigned_trip(db, rider, trip_id)
+        if body is not None:
+            try:
+                payments.apply_toll(trip, body.toll_fee, body.toll_note)
+            except ValueError as exc:
+                raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+        completed = trip_service.complete(db, trip)
+        return trip_out(db, completed, for_rider=True)
+
+    return idempotency.run_idempotent_trip_action(
+        db,
+        rider_id=rider.id,
+        action="complete",
+        trip_id=trip_id,
+        idempotency_key=idempotency_key,
+        execute=_do_complete,
+    )
 
 
 @router.post("/trips/{trip_id}/sos", response_model=TripOut)

@@ -8,12 +8,14 @@ from pydantic_core import PydanticCustomError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.brta import parse_driving_license
 from app.db import utcnow
 from app.geo import haversine_km
 from app.models import PassengerRating, Rating, Rider, SafetyAlert, Trip, Vehicle
-from app.services import cancel_fees
+from app.services import cancel_fees, routing
 from app.services.predictors import eta_predictor
 from app.services.routing import DETOUR_FACTOR
+from app.services.weather import is_raining
 
 def iso_utc(d: datetime | None) -> str | None:
     """Stored datetimes are naive UTC; send them with an explicit offset so browsers parse them correctly."""
@@ -45,27 +47,40 @@ NewPassword = Annotated[str, Field(min_length=8, max_length=72), AfterValidator(
 # Surrounding spaces are removed before the length check, so "  " can't pass as a name.
 PersonName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
 
-_PHONE = re.compile(r"^\+?\d[\d\s-]{4,28}\d$")
+_BENGALI_TO_ASCII = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
+_BD_PHONE_RE = re.compile(r"^\+8801[3-9]\d{8}$")
 
 
 def normalize_phone(phone: str) -> str:
-    compact = re.sub(r"[\s-]+", "", phone.strip())
-    if compact.startswith("0") and len(compact) == 11 and compact.isdigit():
+    compact = re.sub(r"[\s()-]+", "", phone.translate(_BENGALI_TO_ASCII).strip())
+    if compact.startswith("01") and len(compact) == 11 and compact.isdigit():
         return "+88" + compact
-    if compact.startswith("880") and compact.isdigit():
+    if compact.startswith("8801") and len(compact) == 13 and compact.isdigit():
         return "+" + compact
     return compact
 
 
 def _valid_phone(phone: str) -> str:
     phone = phone.strip()
-    if not _PHONE.match(phone):
-        raise PydanticCustomError("invalid_phone", "Enter a valid phone number, like +8801712345678")
+    normalized = normalize_phone(phone)
+    if not _BD_PHONE_RE.match(normalized):
+        raise PydanticCustomError("invalid_phone", "Enter a valid Bangladesh mobile number (+88013-019, e.g. +8801712345678)")
     return phone
+
+
+def _valid_driving_license(dl: str) -> str:
+    normalized = parse_driving_license(dl)
+    if normalized is None:
+        raise PydanticCustomError(
+            "invalid_driving_license",
+            "Enter a valid BRTA Driving Licence number (e.g. DK-0451278C00012 or DK-0451278)",
+        )
+    return normalized
 
 
 # Riders call passengers and passengers call riders, so a phone number has to be dialable.
 PhoneNumber = Annotated[str, Field(max_length=32), AfterValidator(_valid_phone)]
+DrivingLicenseNo = Annotated[str, StringConstraints(strip_whitespace=True, min_length=4, max_length=40), AfterValidator(_valid_driving_license)]
 
 
 class RegisterIn(BaseModel):
@@ -75,7 +90,7 @@ class RegisterIn(BaseModel):
     password: NewPassword
     role: Literal["user", "rider", "support"] = "user"
     otp: str | None = Field(default=None, min_length=4, max_length=10)
-    license_no: Annotated[str | None, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)] = None
+    license_no: Annotated[str | None, StringConstraints(strip_whitespace=True, min_length=1, max_length=40), AfterValidator(lambda v: _valid_driving_license(v) if v is not None else None)] = None
     vehicle_type: VehicleType | None = None
     plate_no: Annotated[str | None, StringConstraints(strip_whitespace=True, min_length=1, max_length=32)] = None
     vehicle_model: Annotated[str | None, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)] = None
@@ -196,7 +211,7 @@ class RiderOnboardingVehicleIn(BaseModel):
     plate_no: str = Field(min_length=3, max_length=32)
     color: str = Field(min_length=2, max_length=32)
     registration_no: str = Field(min_length=3, max_length=64)
-    license_no: str = Field(min_length=2, max_length=40)
+    license_no: DrivingLicenseNo
 
 
 class VehicleChangeIn(BaseModel):
@@ -282,6 +297,7 @@ class TripCreate(BaseModel):
     drop: LatLng
     vehicle_type: VehicleType
     pickup_address: str | None = Field(default=None, max_length=160)
+    pickup_landmark: Annotated[str | None, StringConstraints(strip_whitespace=True, max_length=160)] = None
     drop_address: str | None = Field(default=None, max_length=160)
 
 
@@ -296,13 +312,26 @@ class PassengerRateIn(BaseModel):
     comment: str = Field(default="", max_length=300)
 
 
+class TollIn(BaseModel):
+    toll_fee: float = Field(default=0.0, ge=0, le=500)
+    toll_note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] = ""
+
+
 class PaymentOut(BaseModel):
     method: str
     amount: float
     status: str
     commission: float | None
     rider_earning: float | None
+    toll_fee: float = 0.0
     collected_at: UTCDateTime | None
+
+
+class RouteWarningOut(BaseModel):
+    code: str
+    corridor: str
+    message: str
+    bn_message: str
 
 
 class TripOut(BaseModel):
@@ -312,6 +341,7 @@ class TripOut(BaseModel):
     pickup: LatLng
     drop: LatLng
     pickup_address: str
+    pickup_landmark: str | None = None
     drop_address: str
     distance_km: float
     fare_estimate: float
@@ -348,6 +378,9 @@ class TripOut(BaseModel):
     completed_at: UTCDateTime | None
     # Earlier late-cancellation fees (positive) or credits (negative) on this ride.
     fee_adjustment: float | None = None
+    # Itemized bridge/flyover toll paid by rider and reimbursed in cash.
+    toll_fee: float = 0.0
+    toll_note: str | None = None
     # This trip's own late-cancellation fee, if the passenger cancelled late. Hidden from riders.
     cancel_fee: float | None = None
     cancel_fee_status: str | None = None
@@ -358,6 +391,10 @@ class TripOut(BaseModel):
     rider_late: bool = False
     # Minutes to the next stop (pickup, then drop-off) from the rider's latest position.
     live_eta_min: float | None = None
+    # Vehicle-aware external navigation mode and Dhaka bike-restricted corridor warnings.
+    navigation_mode: Literal["two_wheeler", "driving"] = "driving"
+    route_warnings: list[RouteWarningOut] = Field(default_factory=list)
+    queued_after_trip_id: str | None = None
 
 
 def vehicle_out(v: Vehicle | None, *, rider_verified: bool = True) -> VehicleOut | None:
@@ -402,7 +439,7 @@ def rider_public(db: Session, rider: Rider, vehicle: Vehicle | None = None) -> R
     )
 
 
-def live_eta_min(trip: Trip) -> float | None:
+def live_eta_min(trip: Trip, db: Session | None = None) -> float | None:
     """Minutes from the rider's latest position to the next stop. Worked out on each request, so it
     updates as the rider moves; the stored ETAs stay as they were for measuring model accuracy."""
     rider = trip.rider
@@ -415,13 +452,25 @@ def live_eta_min(trip: Trip) -> float | None:
     else:
         return None
     km = haversine_km((rider.current_lat, rider.current_lng), target) * DETOUR_FACTOR
-    return round(eta_predictor.predict_eta(km, trip.vehicle_type_requested, utcnow()), 1)
+    raining = is_raining(db) if db is not None else False
+    return round(eta_predictor.predict_eta(km, trip.vehicle_type_requested, utcnow(), raining=raining), 1)
 
 
 def trip_out(db: Session, trip: Trip, include_route: bool = True, for_rider: bool = False) -> TripOut:
     """`for_rider` hides passenger-only safety state (an SOS is never shown to the rider)."""
     alert_types = set(db.scalars(select(SafetyAlert.alert_type).where(SafetyAlert.trip_id == trip.id, SafetyAlert.status != "closed")))
     p_rating, p_rating_count = passenger_rating(db, trip.user_id) if for_rider else (None, 0)
+    raw_warnings: list[RouteWarningOut] = []
+    if for_rider:
+        seen_codes: set[str] = set()
+        legs = [trip.route]
+        if trip.status == "accepted" and not trip.arrived_at and trip.approach:
+            legs.insert(0, trip.approach)
+        for leg in legs:
+            for item in routing.restricted_corridors_for_route(leg, trip.vehicle_type_requested):
+                if item["code"] not in seen_codes:
+                    seen_codes.add(item["code"])
+                    raw_warnings.append(RouteWarningOut(**item))
     return TripOut(
         id=trip.id,
         status=trip.status,
@@ -429,6 +478,7 @@ def trip_out(db: Session, trip: Trip, include_route: bool = True, for_rider: boo
         pickup=LatLng(lat=trip.pickup_lat, lng=trip.pickup_lng),
         drop=LatLng(lat=trip.drop_lat, lng=trip.drop_lng),
         pickup_address=trip.pickup_address,
+        pickup_landmark=(trip.pickup_landmark or "").strip() or None,
         drop_address=trip.drop_address,
         distance_km=trip.distance_km,
         fare_estimate=float(trip.fare_estimate),
@@ -458,6 +508,7 @@ def trip_out(db: Session, trip: Trip, include_route: bool = True, for_rider: boo
                 status=trip.payment.status,
                 commission=trip.payment.commission if for_rider else None,
                 rider_earning=trip.payment.rider_earning if for_rider else None,
+                toll_fee=float(trip.payment.toll_fee if trip.payment.toll_fee is not None else (trip.toll_fee or 0)),
                 collected_at=trip.payment.collected_at,
             )
             if trip.payment
@@ -476,12 +527,17 @@ def trip_out(db: Session, trip: Trip, include_route: bool = True, for_rider: boo
         started_at=trip.started_at,
         completed_at=trip.completed_at,
         fee_adjustment=trip.fee_adjustment,
+        toll_fee=round(float(trip.toll_fee or 0), 2),
+        toll_note=(trip.toll_note or "").strip() or None,
         cancel_fee=None if for_rider else trip.cancel_fee,
         cancel_fee_status=None if for_rider else trip.cancel_fee_status,
         free_cancel_until=None if for_rider else cancel_fees.free_cancel_until(trip),
         late_cancel_fee=None if for_rider or trip.status != "accepted" else cancel_fees.fee_for(db, trip.vehicle_type_requested),
-        live_eta_min=live_eta_min(trip),
+        live_eta_min=live_eta_min(trip, db),
         rider_late=not for_rider and cancel_fees.rider_is_late(trip),
+        navigation_mode=routing.navigation_mode_for(trip.vehicle_type_requested),
+        route_warnings=raw_warnings,
+        queued_after_trip_id=trip.queued_after_trip_id,
     )
 
 
@@ -574,13 +630,19 @@ class AutoDriveIn(BaseModel):
     enabled: bool
 
 
+class ChainingIn(BaseModel):
+    enabled: bool
+
+
 class OfferOut(BaseModel):
     trip: TripOut
     expires_at: UTCDateTime
     remaining_seconds: float
     pickup_distance_km: float
+    pickup_landmark: str | None = None
     estimated_earning: float | None = None
     commission_pct: float | None = None
+    is_chained: bool = False
 
 
 class RiderMe(BaseModel):
@@ -606,6 +668,8 @@ class RiderMe(BaseModel):
     commission_due: float
     avatar_url: str | None = None
     live_eta_min: float | None = None
+    accepts_chained_offers: bool = True
+    queued_trip: TripOut | None = None
 
 
 # --- admin ----------------------------------------------------------------------------------
@@ -660,6 +724,8 @@ class OpenPaymentOut(BaseModel):
     method: str
     created_at: UTCDateTime | None
     collected_at: UTCDateTime | None
+    toll_fee: float = 0.0
+    toll_note: str | None = None
     pickup_address: str
     drop_address: str
     vehicle_type: str

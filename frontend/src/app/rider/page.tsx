@@ -13,7 +13,7 @@ import { AvailabilityToggle } from "@/components/rider/availability-toggle";
 import { DemandHintsCard, demandCircleColor } from "@/components/rider/demand-hints-card";
 import { OPEN_PROFILE_EVENT } from "@/components/rider/rider-profile";
 import { RatePassengerCard } from "@/components/rider/rate-passenger-card";
-import { ActiveTripCard, CollectCard, OfferCard, run } from "@/components/rider/trip-cards";
+import { ActiveTripCard, ChainedOfferBanner, CollectCard, OfferCard, QueuedTripBanner, run } from "@/components/rider/trip-cards";
 import { Stat, VehicleIcon, VehicleTag } from "@/components/ride-bits";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -24,8 +24,9 @@ import { Switch } from "@/components/ui/switch";
 import { api, fetcher } from "@/lib/api";
 import { formatTaka, VEHICLE_COLOR } from "@/lib/format";
 import { haversineKm, toTuple } from "@/lib/geo";
-import { useLiveInterval } from "@/lib/realtime";
+import { CONNECTIVITY_RESTORED_EVENT, useLiveInterval } from "@/lib/realtime";
 import { riderCount, riderVehicleLabel, useRiderLang } from "@/lib/rider-i18n";
+import { useRiderTheme } from "@/lib/rider-theme";
 import { useServerHealth } from "@/lib/server";
 import { useGeolocation, type GeoFix } from "@/lib/use-geolocation";
 import type { Offer, RiderDemandHints, RiderDemandZone, RiderMe, Trip } from "@/lib/types";
@@ -93,6 +94,7 @@ function openProfile(section?: string) {
 function RiderPortal() {
   const router = useRouter();
   const { lang, isBn, tx } = useRiderLang();
+  const { isDaylight } = useRiderTheme();
   const [toggling, setToggling] = useState(false);
   const [refreshingStatus, setRefreshingStatus] = useState(false);
   const [manual, setManual] = useState(false);
@@ -103,9 +105,12 @@ function RiderPortal() {
   const { data: health } = useServerHealth();
   const { data: me, mutate: refreshMe } = useSWR<RiderMe>("/api/rider/me", fetcher, { refreshInterval: interval });
   const { data: active, mutate: refreshActive } = useSWR<Trip | null>("/api/rider/active", fetcher, { refreshInterval: interval });
-  const { data: offer, mutate: refreshOffer } = useSWR<Offer | null>(me?.is_online && !active ? "/api/rider/offer" : null, fetcher, {
-    refreshInterval: interval,
-  });
+  const canPollChained = !!active && active.status === "ongoing" && !me?.queued_trip && me?.accepts_chained_offers !== false;
+  const { data: offer, mutate: refreshOffer } = useSWR<Offer | null>(
+    me?.is_online && (!active || canPollChained) ? "/api/rider/offer" : null,
+    fetcher,
+    { refreshInterval: interval },
+  );
   const { data: toCollect, mutate: refreshCollect } = useSWR<Trip | null>("/api/rider/pending-payment", fetcher);
 
   const [ratePromptTrip, setRatePromptTrip] = useState<Trip | null>(null);
@@ -116,10 +121,10 @@ function RiderPortal() {
       lastOngoingRef.current = active;
       return;
     }
-    if (!active && lastOngoingRef.current) {
+    if (lastOngoingRef.current && (!active || active.id !== lastOngoingRef.current.id)) {
       const completed = lastOngoingRef.current;
       lastOngoingRef.current = null;
-      if (!completed.passenger_rated_stars) {
+      if (!active && !completed.passenger_rated_stars) {
         setRatePromptTrip(completed);
       }
     }
@@ -185,7 +190,7 @@ function RiderPortal() {
   const [seenOfferId, setSeenOfferId] = useState<string | undefined>();
   if (offerId !== seenOfferId) {
     setSeenOfferId(offerId);
-    if (offerId) setSheetOpen(false); // let the map + floating offer pill take focus
+    if (offerId && !active) setSheetOpen(false); // keep the active sheet open on chained offers so Complete Trip stays visible
   }
 
   const activeId = active?.id;
@@ -233,6 +238,32 @@ function RiderPortal() {
       );
     }
   };
+
+  // Re-sync active trip, offers, and GPS heartbeat immediately when 3G/4G or socket reconnects.
+  const syncOnReconnectRef = useRef<() => void>(() => undefined);
+  syncOnReconnectRef.current = () => {
+    refreshAll();
+    if (!sharing || active?.auto_drive) return;
+    if (!manual && gpsWanted && latestFix.current) {
+      const fix = latestFix.current;
+      lastSent.current = { lat: fix.lat, lng: fix.lng, at: Date.now() };
+      sendFix(fix).then(applyLocationUpdate).catch(() => undefined);
+    } else if (manual && spotLat != null && spotLng != null) {
+      api<RiderMe>("/api/rider/location", { json: { lat: spotLat, lng: spotLng } })
+        .then(applyLocationUpdate)
+        .catch(() => undefined);
+    }
+  };
+
+  useEffect(() => {
+    const onRestore = () => syncOnReconnectRef.current();
+    window.addEventListener(CONNECTIVITY_RESTORED_EVENT, onRestore);
+    window.addEventListener("online", onRestore);
+    return () => {
+      window.removeEventListener(CONNECTIVITY_RESTORED_EVENT, onRestore);
+      window.removeEventListener("online", onRestore);
+    };
+  }, []);
 
   const canGoOnline = !!me && verified && !incomplete;
 
@@ -324,12 +355,12 @@ function RiderPortal() {
         lines.push({ id: "approach", points: active.approach, color: VEHICLE_COLOR[active.vehicle_type] ?? "#38bdf8", weight: 5 });
       }
       // Drop-off route is drawn dashed as the upcoming leg
-      lines.push({ id: "route", points: shownTrip.route, color: "#9ca3af", dashed: true, weight: 3 });
+      lines.push({ id: "route", points: shownTrip.route, color: isDaylight ? "#475569" : "#9ca3af", dashed: true, weight: 3 });
     } else if (active?.status === "ongoing") {
       // Drop-off route is the primary active navigation leg
-      lines.push({ id: "route", points: shownTrip.route, color: VEHICLE_COLOR[active.vehicle_type] ?? "#22c55e", weight: 5 });
+      lines.push({ id: "route", points: shownTrip.route, color: isDaylight ? "#15803d" : VEHICLE_COLOR[active.vehicle_type] ?? "#22c55e", weight: 5 });
     } else {
-      lines.push({ id: "route", points: shownTrip.route, color: ROUTE_COLOR, weight: 4 });
+      lines.push({ id: "route", points: shownTrip.route, color: isDaylight ? "#1d4ed8" : ROUTE_COLOR, weight: 4 });
     }
   } else if (hints?.zones.length) {
     const maxReq = Math.max(...hints.zones.map((z) => z.expected_requests), 0.1);
@@ -339,7 +370,7 @@ function RiderPortal() {
       circles.push({
         id: `demand-${z.zone_id}`,
         center: [z.lat, z.lng],
-        radius: isSelected ? 28 : 8 + 18 * Math.sqrt(z.expected_requests / maxReq),
+        radius: isSelected ? 22 : Math.round(6 + 12 * Math.sqrt(z.expected_requests / maxReq)),
         color: isSelected ? "#f97316" : demandCircleColor(z.demand_level),
         label: isBn
           ? `${z.zone}: ~${z.expected_requests.toFixed(1)} অনুরোধ/ঘণ্টা · ${z.free_riders} ফ্রি`
@@ -421,6 +452,12 @@ function RiderPortal() {
         {me && !active && offer && (
           <div className="pointer-events-none absolute inset-x-3 top-20 z-30 md:right-3 md:left-[calc(26.25rem+0.75rem)] md:max-w-md">
             <OfferCard key={offer.trip.id} offer={offer} me={me} onDone={refreshAll} className="pointer-events-auto" />
+          </div>
+        )}
+        {/* Compact near-dropoff chained offer banner sitting above the sheet (never covers Complete Trip) */}
+        {me && active?.status === "ongoing" && offer && (
+          <div className="pointer-events-none absolute inset-x-3 top-[72px] z-20 md:right-3 md:left-[calc(26.25rem+0.75rem)] md:max-w-md">
+            <ChainedOfferBanner key={offer.trip.id} offer={offer} onDone={refreshAll} className="pointer-events-auto" />
           </div>
         )}
 
@@ -520,6 +557,7 @@ function RiderPortal() {
                   <RatePassengerCard trip={ratePromptTrip} onDone={() => setRatePromptTrip(null)} />
                 )}
                 {active && <ActiveTripCard trip={active} position={position} canAutoDrive={!!health?.simulator} onChanged={refreshAll} />}
+                {me.queued_trip && <QueuedTripBanner trip={me.queued_trip} onChanged={refreshAll} />}
                 {!active && !offer && me.is_online && (
                   <div className="flex items-center gap-3 rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
                     <Loader2 className="size-4 shrink-0 animate-spin" />{" "}

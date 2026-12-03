@@ -30,6 +30,7 @@ function PassengerPortal() {
   const [tab, setTab] = useState("ride");
   // A booking handed over from the dashboard ("ride again", saved place, frequent destination).
   const [pickup, setPickup] = useState<PlacePoint | null>(() => readPrefill()?.pickup ?? null);
+  const [pickupLandmark, setPickupLandmark] = useState("");
   const [drop, setDrop] = useState<PlacePoint | null>(() => readPrefill()?.drop ?? null);
   const [target, setTarget] = useState<"pickup" | "drop">(() => (readPrefill()?.pickup && !readPrefill()?.drop ? "drop" : "pickup"));
   const [vehicleType, setVehicleType] = useState<VehicleType>(() => readPrefill()?.vehicleType ?? "bike");
@@ -109,6 +110,7 @@ function PassengerPortal() {
           vehicle_type: vehicleType,
           // Unnamed pins are described by the backend; searched or named places keep their label.
           pickup_address: pickup.pinned ? undefined : pickup.label,
+          pickup_landmark: pickupLandmark.trim() || undefined,
           drop_address: drop.pinned ? undefined : drop.label,
         },
       });
@@ -131,6 +133,7 @@ function PassengerPortal() {
   function doneWithFinished() {
     setFinishedId(null);
     setPickup(null);
+    setPickupLandmark("");
     setDrop(null);
     setTarget("pickup");
     void refreshHistory();
@@ -202,6 +205,8 @@ function PassengerPortal() {
                   zones={zones}
                   places={places}
                   pickup={describe(pickup, estimate?.pickup_address)}
+                  pickupLandmark={pickupLandmark}
+                  onPickupLandmark={setPickupLandmark}
                   drop={describe(drop, estimate?.drop_address)}
                   target={target}
                   onTarget={setTarget}

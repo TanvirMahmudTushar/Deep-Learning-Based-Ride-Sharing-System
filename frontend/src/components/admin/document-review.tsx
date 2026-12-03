@@ -51,7 +51,17 @@ function Preview({ doc }: { doc: RiderDocument }) {
   );
 }
 
-function DocumentRow({ label, doc, onReviewed }: { label: string; doc: RiderDocument | null; onReviewed: () => void }) {
+function DocumentRow({
+  label,
+  doc,
+  applicableNote,
+  onReviewed,
+}: {
+  label: string;
+  doc: RiderDocument | null;
+  applicableNote?: string | null;
+  onReviewed: () => void;
+}) {
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -72,8 +82,11 @@ function DocumentRow({ label, doc, onReviewed }: { label: string; doc: RiderDocu
 
   return (
     <div className="space-y-2 rounded-lg border p-3">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-sm font-medium">{label}</span>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-sm font-medium">{label}</div>
+          {applicableNote && <div className="text-[11px] text-muted-foreground">{applicableNote}</div>}
+        </div>
         {doc ? (
           <Badge variant="outline" className={STATUS_STYLE[doc.status]}>
             {doc.status}
@@ -87,9 +100,26 @@ function DocumentRow({ label, doc, onReviewed }: { label: string; doc: RiderDocu
       {doc && (
         <>
           <Preview doc={doc} />
-          <div className="text-xs text-muted-foreground">
-            {doc.original_name} · {(doc.size_bytes / 1024).toFixed(0)} KB · uploaded {formatDateTime(doc.uploaded_at)}
-            {doc.review_note && ` · note: ${doc.review_note}`}
+          <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+            <span>
+              {doc.original_name} · {(doc.size_bytes / 1024).toFixed(0)} KB · uploaded {formatDateTime(doc.uploaded_at)}
+              {doc.review_note && ` · note: ${doc.review_note}`}
+            </span>
+            {doc.expiry_status && (
+              <Badge
+                variant="outline"
+                className={
+                  doc.expiry_status === "expired"
+                    ? "border-red-400/40 bg-red-500/15 text-red-200"
+                    : doc.expiry_status === "expiring_soon"
+                      ? "border-amber-400/40 bg-amber-500/15 text-amber-200"
+                      : "border-emerald-400/30 bg-emerald-500/10 text-emerald-200"
+                }
+              >
+                {doc.expiry_status.replace("_", " ")}
+                {doc.expires_at ? ` (${doc.expires_at.slice(0, 10)})` : ""}
+              </Badge>
+            )}
           </div>
           {rejecting ? (
             <div className="flex gap-2">
@@ -227,18 +257,41 @@ export function DocumentReviewDialog({ rider, onOpenChange, onChanged }: { rider
         {!data ? (
           <Skeleton className="h-60" />
         ) : (
-          <div className="grid gap-3 sm:grid-cols-3">
-            {data.required.map((r) => (
-              <DocumentRow
-                key={r.doc_type}
-                label={r.label}
-                doc={r.document}
-                onReviewed={() => {
-                  void mutate();
-                  onChanged();
-                }}
-              />
-            ))}
+          <div className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-3">
+              {data.required.map((r) => (
+                <DocumentRow
+                  key={r.doc_type}
+                  label={r.label}
+                  doc={r.document}
+                  onReviewed={() => {
+                    void mutate();
+                    onChanged();
+                  }}
+                />
+              ))}
+            </div>
+            {data.compliance && data.compliance.length > 0 && (
+              <div className="space-y-2 border-t pt-3">
+                <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  BRTA &amp; Identity Compliance
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {data.compliance.map((c) => (
+                    <DocumentRow
+                      key={c.doc_type}
+                      label={c.label}
+                      doc={c.document}
+                      applicableNote={c.applicable === false ? c.applicable_note : null}
+                      onReviewed={() => {
+                        void mutate();
+                        onChanged();
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
         <DialogFooter className="items-center gap-2 sm:justify-between">

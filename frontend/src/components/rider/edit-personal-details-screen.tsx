@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api";
+import { isValidBdPhone, normalizeBdPhone } from "@/lib/brta";
 import { translateRiderError, useRiderLang } from "@/lib/rider-i18n";
 import { updateSessionProfile, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
@@ -40,6 +41,15 @@ export function EditPersonalDetailsScreen({
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (!isValidBdPhone(phone)) {
+      const msg = tx(
+        "Enter a valid Bangladesh mobile number (+88013–019, e.g. +8801712345678)",
+        "সঠিক বাংলাদেশি মোবাইল নম্বর দিন (+88013–019, যেমন +8801712345678)",
+      );
+      setError(msg);
+      toast.error(msg);
+      return;
+    }
     if (emailChanged && !currentPassword) {
       const msg = tx("Current password is required to change your email", "ইমেইল পরিবর্তনের জন্য বর্তমান পাসওয়ার্ড প্রয়োজন");
       setError(msg);
@@ -53,7 +63,7 @@ export function EditPersonalDetailsScreen({
         method: "PATCH",
         json: {
           email: email.trim().toLowerCase(),
-          phone: phone.trim(),
+          phone: normalizeBdPhone(phone),
           ...(emailChanged ? { current_password: currentPassword } : {}),
         },
       });
@@ -137,9 +147,12 @@ export function EditPersonalDetailsScreen({
                 type="tel"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                placeholder="+8801XXXXXXXXX"
+                placeholder="+8801712345678"
                 required
               />
+              <p className="text-[11px] text-muted-foreground">
+                {tx("Bangladesh mobile (+88013–019 or 01XXXXXXXXX)", "বাংলাদেশি মোবাইল (+88013–019 বা 01XXXXXXXXX)")}
+              </p>
             </div>
 
             {/* Editable Email */}

@@ -8,12 +8,14 @@ checked against the file's first bytes, not just the client-sent content type.
 import secrets
 import struct
 import zlib
+from datetime import datetime
 from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.db import local_time, utcnow
 from app.models import Rider, RiderDocument
 
 DOC_LABEL = {
@@ -22,7 +24,39 @@ DOC_LABEL = {
     "registration": "Vehicle registration",
     "photo": "Clear face / selfie photo",
     "vehicle_photo": "Vehicle photo",
+    "nid": "National ID (NID)",
+    "tax_token": "Tax token",
+    "fitness_certificate": "Fitness certificate",
+    "enlistment_certificate": "BRTA enlistment certificate",
 }
+
+EXPIRY_TRACKED_TYPES = {
+    "license",
+    "insurance",
+    "tax_token",
+    "fitness_certificate",
+    "enlistment_certificate",
+}
+
+EXPIRING_SOON_DAYS = 30
+
+
+def fitness_applicable(rider: Rider) -> bool:
+    """In Bangladesh, BRTA fitness certificates apply to cars and CNGs, while motorcycles are exempt."""
+    return rider.vehicle is None or rider.vehicle.vehicle_type in ("car", "cng")
+
+
+def expiry_info(expires_at: datetime | None, now: datetime | None = None) -> tuple[str | None, int | None]:
+    if expires_at is None:
+        return None, None
+    exp_date = local_time(expires_at).date()
+    today = local_time(now or utcnow()).date()
+    days = (exp_date - today).days
+    if days < 0:
+        return "expired", days
+    if days <= EXPIRING_SOON_DAYS:
+        return "expiring_soon", days
+    return "valid", days
 
 # content type -> (extension, magic-byte check)
 ALLOWED = {

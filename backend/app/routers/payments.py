@@ -1,8 +1,9 @@
 """Cash collection (rider), earnings (rider), revenue and settlements (admin)."""
 
 from datetime import timedelta
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Header, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
@@ -10,9 +11,9 @@ from sqlalchemy.orm import selectinload
 from app.db import local_day_start, local_month_start, local_time, utcnow
 from app.models import Payment, Rider, SafetyAlert, Settlement, Trip
 from app.realtime import ADMINS, emit
-from app.schemas import OpenPaymentOut, PaymentResolveIn, TripOut, iso_utc, trip_out
+from app.schemas import OpenPaymentOut, PaymentResolveIn, TollIn, TripOut, iso_utc, trip_out
 from app.security import DB, Admin, CurrentRider
-from app.services import payments
+from app.services import idempotency, payments
 
 router = APIRouter(prefix="/api", tags=["payments"])
 
@@ -31,6 +32,8 @@ def _payment_row(p: Payment) -> dict:
         "commission": p.commission,
         "commission_pct": p.commission_pct,
         "rider_earning": p.rider_earning,
+        "toll_fee": round(float(p.toll_fee if p.toll_fee is not None else (t.toll_fee or 0)), 2),
+        "toll_note": (t.toll_note or "").strip() or None,
         "status": p.status,
         "method": p.method,
         "created_at": iso_utc(p.created_at),
@@ -59,6 +62,8 @@ def _open_payment_row(p: Payment, alert: SafetyAlert | None = None) -> dict:
         method=p.method,
         created_at=p.created_at,
         collected_at=p.collected_at,
+        toll_fee=round(float(p.toll_fee if p.toll_fee is not None else (t.toll_fee or 0)), 2),
+        toll_note=(t.toll_note or "").strip() or None,
         pickup_address=t.pickup_address,
         drop_address=t.drop_address,
         vehicle_type=t.vehicle_type_requested,
@@ -150,17 +155,38 @@ def _daily_breakdown(db: DB, rider_id: str, days: int = 7) -> list[dict]:
 
 
 @router.post("/rider/trips/{trip_id}/collect", response_model=TripOut)
-def collect_cash(trip_id: str, db: DB, rider: CurrentRider):
-    trip = db.get(Trip, trip_id)
-    if trip is None or trip.rider_id != rider.id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Trip not found")
-    if trip.payment is None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Complete the trip before collecting payment")
-    payments.mark_collected(trip.payment)
-    emit(db, trip.user_id, "trip.updated", trip_id=trip.id, status=trip.status, notify=("Payment received", f"Thanks! ৳{trip.payment.amount:.0f} paid in cash."))
-    emit(db, ADMINS, "payments.changed")
-    db.commit()
-    return trip_out(db, trip, for_rider=True)
+def collect_cash(
+    trip_id: str,
+    db: DB,
+    rider: CurrentRider,
+    body: TollIn | None = None,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key", max_length=120)] = None,
+):
+    def _do_collect() -> TripOut:
+        trip = db.get(Trip, trip_id)
+        if trip is None or trip.rider_id != rider.id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Trip not found")
+        if trip.payment is None:
+            raise HTTPException(status.HTTP_409_CONFLICT, "Complete the trip before collecting payment")
+        if body is not None:
+            try:
+                payments.apply_toll(trip, body.toll_fee, body.toll_note)
+            except ValueError as exc:
+                raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+        payments.mark_collected(trip.payment)
+        emit(db, trip.user_id, "trip.updated", trip_id=trip.id, status=trip.status, notify=("Payment received", f"Thanks! ৳{trip.payment.amount:.0f} paid in cash."))
+        emit(db, ADMINS, "payments.changed")
+        db.flush()
+        return trip_out(db, trip, for_rider=True)
+
+    return idempotency.run_idempotent_trip_action(
+        db,
+        rider_id=rider.id,
+        action="collect",
+        trip_id=trip_id,
+        idempotency_key=idempotency_key,
+        execute=_do_collect,
+    )
 
 
 @router.get("/rider/pending-payment", response_model=TripOut | None)

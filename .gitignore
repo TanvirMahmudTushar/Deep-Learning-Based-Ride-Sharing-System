@@ -77,3 +77,6 @@ logs/
 Thumbs.db
 desktop.ini
 dev_start.sh
+
+# Uploads
+uploads/

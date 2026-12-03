@@ -405,7 +405,7 @@ def test_rider_registration_rejects_blank_vehicle_fields_and_duplicate_plates_an
     base = _signup_body(
         email="rider.valid@example.com",
         role="rider",
-        license_no="  DK-991  ",
+        license_no="  DK-0450991C00001  ",
         vehicle_type="bike",
         plate_no="  dhaka metro-ha 99-8877  ",
         vehicle_model="  Yamaha FZ  ",
@@ -426,7 +426,7 @@ def test_rider_registration_rejects_blank_vehicle_fields_and_duplicate_plates_an
         dup_plate = _signup_body(
             email="rider.dup.plate@example.com",
             role="rider",
-            license_no="DK-992",
+            license_no="DK-0450992C00001",
             vehicle_type="bike",
             plate_no="DHAKA METRO-HA 99-8877",
             vehicle_model="Suzuki Gixxer",

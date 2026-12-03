@@ -144,7 +144,7 @@ def test_document_upload_review_and_access(client, admin_h, rider_h):
         "/api/auth/register",
         json={
             "full_name": "Doc Rider", "email": "doc.rider@example.com", "phone": "+8801733333333", "password": "secret123",
-            "role": "rider", "otp": "000000", "license_no": "DK-77", "vehicle_type": "bike", "plate_no": "DHAKA METRO-HA 11-2222", "vehicle_model": "Yamaha FZ",
+            "role": "rider", "otp": "000000", "license_no": "DK-0450077C00001", "vehicle_type": "bike", "plate_no": "DHAKA METRO-HA 11-2222", "vehicle_model": "Yamaha FZ",
         },
     ).json()
     h = {"Authorization": f"Bearer {reg['token']}"}
@@ -203,7 +203,7 @@ def test_riders_need_no_documents_to_be_verified_or_go_online(client, admin_h):
         "password": "a-good-password",
         "role": "rider",
         "otp": "000000",
-        "license_no": "DK-NODOCS-1",
+        "license_no": "DK-0451003C00001",
         "vehicle_type": "bike",
         "plate_no": "dhaka metro-la 77-8899",
         "vehicle_model": "Hero Splendor",
@@ -247,6 +247,9 @@ def test_fare_report_disputes_pending_payment(client, user_h, rider_h):
 def test_geocoding_falls_back_to_zones_when_disabled(client, user_h):
     assert client.get("/api/geo/search", headers=user_h, params={"q": "Gulshan 2"}).json() == []
     assert client.get("/api/geo/reverse", headers=user_h, params=GULSHAN).json()["label"] == "Near Gulshan"
+    assert client.get("/api/geo/reverse", headers=user_h, params={"lat": 23.8545, "lng": 90.2640}).json()["label"] == "Near Savar"
+    assert client.get("/api/geo/reverse", headers=user_h, params={"lat": 23.8442, "lng": 90.4930}).json()["label"] == "Near Purbachal 300ft"
+    assert client.get("/api/geo/reverse", headers=user_h, params={"lat": 23.7445, "lng": 90.3360}).json()["label"] == "Near Bosila"
     assert client.get("/api/geo/search", params={"q": "Gulshan"}).status_code == 401
 
 
@@ -257,6 +260,7 @@ def test_real_mode_bootstrap(tmp_path, monkeypatch):
     from app import seed
     from app.config import settings
     from app.models import PricingRule, Zone
+    from app.services.zones import ZONES
 
     engine = create_engine(f"sqlite:///{(tmp_path / 'real.db').as_posix()}")
     monkeypatch.setattr(dbmod, "engine", engine)
@@ -264,12 +268,15 @@ def test_real_mode_bootstrap(tmp_path, monkeypatch):
     with Session(engine) as db:
         monkeypatch.setattr(settings, "admin_email", None)
         assert seed.ensure_admin(db) is None  # nothing to create from
+        # Simulate pre-existing DB with only the original 12 zones
+        db.add_all(Zone(id=i, name=n, center_lat=lat, center_lng=lng) for i, n, lat, lng in ZONES[:12])
+        db.commit()
         seed.seed_reference(db)
         monkeypatch.setattr(settings, "admin_email", "Boss@Example.com")
         monkeypatch.setattr(settings, "admin_password", "a-strong-password")
         assert seed.ensure_admin(db) == "boss@example.com"
         assert seed.ensure_admin(db) is None  # only the first time
-        assert len(db.scalars(select(Zone)).all()) == 12
+        assert len(db.scalars(select(Zone)).all()) == len(ZONES)
         assert {r.vehicle_type: r.commission_pct for r in db.scalars(select(PricingRule))} == {"bike": 15, "cng": 12, "car": 18}
         assert db.scalar(select(Profile).where(Profile.email == "user@ride.local")) is None  # no demo accounts
         assert db.scalar(select(Trip.id)) is None
@@ -301,9 +308,11 @@ def test_rider_earnings_daily_and_demand_hints(client, rider_h):
     assert earnings["daily"][0]["label"] == "Today"
     assert sum(d["trips"] for d in earnings["daily"]) >= earnings["today"]["trips"]
 
+    from app.services.zones import ZONES
+
     hints = client.get("/api/rider/demand-hints", headers=rider_h, params=GULSHAN).json()
     assert hints["vehicle_type"] == "bike"
-    assert len(hints["zones"]) == 12
+    assert len(hints["zones"]) == len(ZONES)
     assert hints["zones"][0]["expected_requests"] >= hints["zones"][-1]["expected_requests"]
     assert all(z["distance_km"] is not None for z in hints["zones"])
     assert all(z["demand_level"] in ("low", "normal", "high", "very high") for z in hints["zones"])
@@ -315,7 +324,13 @@ def _create_completed_trip(client, user_h, rider_h):
     trip = client.post("/api/trips", headers=user_h, json={"pickup": GULSHAN, "drop": DHANMONDI, "vehicle_type": "bike"}).json()
     client.post(f"/api/rider/offers/{trip['id']}/accept", headers=rider_h)
     client.post(f"/api/rider/trips/{trip['id']}/start", headers=rider_h)
-    client.post(f"/api/rider/trips/{trip['id']}/complete", headers=rider_h)
+    client.post("/api/rider/location", headers=rider_h, json={**DHANMONDI, "speed_kmh": 25})
+    with SessionLocal() as db:
+        t = db.get(Trip, trip["id"])
+        t.started_at = t.started_at - timedelta(minutes=1)
+        db.commit()
+    done = client.post(f"/api/rider/trips/{trip['id']}/complete", headers=rider_h)
+    assert done.status_code == 200, done.text
     return trip
 
 
@@ -390,3 +405,161 @@ def test_admin_payment_adjustment_waive_and_default_settle(client, admin_h, user
     assert d3["commission"] == 0.0
     assert d3["rider_earning"] == 0.0
     assert d3["resolution_note"] == "Passenger could not pay"
+
+
+def test_bd_compliance_documents_expiry_and_fitness_applicability(client, rider_h, user_h):
+    """BRTA compliance documents track expiry states and motorcycle fitness exemption."""
+    # Bike rider: fitness certificate is marked not required for motorcycles
+    init = client.get("/api/rider/documents", headers=rider_h)
+    assert init.status_code == 200
+    comp = {slot["doc_type"]: slot for slot in init.json()["compliance"]}
+    assert set(comp.keys()) == {"nid", "tax_token", "fitness_certificate", "enlistment_certificate"}
+    assert comp["fitness_certificate"]["applicable"] is False
+    assert comp["fitness_certificate"]["applicable_note"] == "Not required for motorcycles"
+    assert comp["tax_token"]["supports_expiry"] is True
+    assert comp["nid"]["supports_expiry"] is False
+
+    png = placeholder_png("compliance")
+    today = utcnow().date()
+    expired_date = (today - timedelta(days=5)).isoformat()
+    soon_date = (today + timedelta(days=12)).isoformat()
+    valid_date = (today + timedelta(days=120)).isoformat()
+
+    # Invalid date rejected with 422
+    bad_date = client.post(
+        "/api/rider/documents",
+        headers=rider_h,
+        data={"doc_type": "tax_token", "expires_at": "not-a-date"},
+        files={"file": ("tax.png", png, "image/png")},
+    )
+    assert bad_date.status_code == 422
+
+    # Expired, expiring_soon, valid uploads + non-expiring NID
+    r_exp = client.post(
+        "/api/rider/documents",
+        headers=rider_h,
+        data={"doc_type": "tax_token", "expires_at": expired_date},
+        files={"file": ("tax.png", png, "image/png")},
+    )
+    assert r_exp.status_code == 201 and r_exp.json()["expiry_status"] == "expired"
+
+    r_soon = client.post(
+        "/api/rider/documents",
+        headers=rider_h,
+        data={"doc_type": "enlistment_certificate", "expires_at": soon_date},
+        files={"file": ("enl.png", png, "image/png")},
+    )
+    assert r_soon.status_code == 201 and r_soon.json()["expiry_status"] == "expiring_soon"
+
+    r_valid = client.post(
+        "/api/rider/documents",
+        headers=rider_h,
+        data={"doc_type": "license", "expires_at": valid_date},
+        files={"file": ("dl.png", png, "image/png")},
+    )
+    assert r_valid.status_code == 201 and r_valid.json()["expiry_status"] == "valid"
+
+    r_nid = client.post(
+        "/api/rider/documents",
+        headers=rider_h,
+        data={"doc_type": "nid"},
+        files={"file": ("nid.png", png, "image/png")},
+    )
+    assert r_nid.status_code == 201 and r_nid.json()["expiry_status"] is None
+
+    after = client.get("/api/rider/documents", headers=rider_h).json()
+    assert after["expired_count"] >= 1
+    assert after["expiring_soon_count"] >= 1
+
+    # Passenger cannot access rider compliance upload/listing endpoints
+    assert client.get("/api/rider/documents", headers=user_h).status_code == 403
+
+    # Car onboarding rider: fitness_certificate is applicable
+    car_reg = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Car Compliance Rider",
+            "email": "car-compliance@example.com",
+            "phone": "01798765432",
+            "password": "password123",
+            "role": "rider",
+            "otp": "000000",
+        },
+    )
+    assert car_reg.status_code == 201
+    car_h = {"Authorization": f"Bearer {car_reg.json()['token']}"}
+    v_res = client.post(
+        "/api/rider/onboarding/vehicle",
+        headers=car_h,
+        json={
+            "vehicle_type": "car",
+            "model": "Toyota Premio",
+            "plate_no": "DHAKA METRO-GA 15-4321",
+            "color": "Silver",
+            "registration_no": "REG-CAR-99",
+            "license_no": " dk 0451278 c00012 ",
+        },
+    )
+    assert v_res.status_code == 200 and v_res.json()["license_no"] == "DK-0451278C00012"
+    car_docs = client.get("/api/rider/documents", headers=car_h).json()
+    car_comp = {slot["doc_type"]: slot for slot in car_docs["compliance"]}
+    assert car_comp["fitness_certificate"]["applicable"] is True
+    assert car_comp["fitness_certificate"]["applicable_note"] is None
+
+
+def test_bd_phone_and_smart_card_dl_validation(client):
+    """Reject non-BD mobile prefixes and malformed BRTA Driving Licence formats."""
+    bad_phones = ["+8801112345678", "+14155551234", "1234567"]
+    for idx, phone in enumerate(bad_phones):
+        res = client.post(
+            "/api/auth/register",
+            json={
+                "full_name": f"Bad Phone {idx}",
+                "email": f"badphone-{idx}@example.com",
+                "phone": phone,
+                "password": "password123",
+                "role": "user",
+                "otp": "000000",
+            },
+        )
+        assert res.status_code == 422
+
+    # Invalid DL rejected
+    bad_dl = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Bad DL Rider",
+            "email": "baddl@example.com",
+            "phone": "01898765432",
+            "password": "password123",
+            "role": "rider",
+            "otp": "000000",
+            "license_no": "BAD-1",
+            "vehicle_type": "bike",
+            "plate_no": "DHAKA METRO-HA 14-1234",
+            "vehicle_model": "Yamaha FZ",
+        },
+    )
+    assert bad_dl.status_code == 422
+
+    # Valid Bangla digits in phone + BRTA Smart Card DL normalize cleanly
+    ok = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Bangla Digit Rider",
+            "email": "bd-digits@example.com",
+            "phone": "০১৯৯৮৭৬৫৪৩২",
+            "password": "password123",
+            "role": "rider",
+            "otp": "000000",
+            "license_no": "DK-০৪৫১২৭৮C০০০১২",
+            "vehicle_type": "bike",
+            "plate_no": "DHAKA METRO-HA 14-5678",
+            "vehicle_model": "Suzuki Gixxer",
+        },
+    )
+    assert ok.status_code == 201
+    me = client.get("/api/rider/me", headers={"Authorization": f"Bearer {ok.json()['token']}"})
+    assert me.status_code == 200
+    assert me.json()["phone"] == "+8801998765432"
+    assert me.json()["license_no"] == "DK-0451278C00012"

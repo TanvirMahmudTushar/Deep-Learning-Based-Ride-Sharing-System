@@ -110,7 +110,15 @@ export interface TripPayment {
   /** Only present for the rider. */
   commission: number | null;
   rider_earning: number | null;
+  toll_fee?: number;
   collected_at: string | null;
+}
+
+export interface RouteWarning {
+  code: string;
+  corridor: string;
+  message: string;
+  bn_message: string;
 }
 
 export interface Trip {
@@ -120,6 +128,7 @@ export interface Trip {
   pickup: LatLng;
   drop: LatLng;
   pickup_address: string;
+  pickup_landmark?: string | null;
   drop_address: string;
   distance_km: number;
   fare_estimate: number;
@@ -157,6 +166,8 @@ export interface Trip {
   completed_at: string | null;
   /** Earlier late-cancellation fees (positive) or credits (negative) on this ride. */
   fee_adjustment?: number | null;
+  toll_fee?: number;
+  toll_note?: string | null;
   /** This trip's own late-cancellation fee, if the passenger cancelled late. */
   cancel_fee?: number | null;
   cancel_fee_status?: "owed" | "paid" | "waived" | "credited" | "credit_used" | null;
@@ -167,6 +178,9 @@ export interface Trip {
   rider_late?: boolean;
   /** Minutes to the next stop from the rider's latest position. */
   live_eta_min?: number | null;
+  navigation_mode?: "two_wheeler" | "driving";
+  route_warnings?: RouteWarning[];
+  queued_after_trip_id?: string | null;
 }
 
 export interface RiderMe {
@@ -192,6 +206,8 @@ export interface RiderMe {
   commission_due: number;
   avatar_url?: string | null;
   live_eta_min?: number | null;
+  accepts_chained_offers?: boolean;
+  queued_trip?: Trip | null;
 }
 
 export interface Offer {
@@ -199,8 +215,10 @@ export interface Offer {
   expires_at: string;
   remaining_seconds: number;
   pickup_distance_km: number;
+  pickup_landmark?: string | null;
   estimated_earning?: number | null;
   commission_pct?: number | null;
+  is_chained?: boolean;
 }
 
 export interface AdminSupportAgent {
@@ -610,7 +628,18 @@ export interface GeoResult {
   lng: number;
 }
 
-export type DocumentType = "license" | "insurance" | "registration" | "photo" | "vehicle_photo";
+export type DocumentType =
+  | "license"
+  | "insurance"
+  | "registration"
+  | "photo"
+  | "vehicle_photo"
+  | "nid"
+  | "tax_token"
+  | "fitness_certificate"
+  | "enlistment_certificate";
+
+export type DocumentExpiryStatus = "expired" | "expiring_soon" | "valid";
 
 export interface RiderDocument {
   id: string;
@@ -623,12 +652,27 @@ export interface RiderDocument {
   review_note: string | null;
   uploaded_at: string | null;
   reviewed_at: string | null;
+  expires_at?: string | null;
+  expiry_status?: DocumentExpiryStatus | null;
+  days_until_expiry?: number | null;
+}
+
+export interface DocumentOverviewSlot {
+  doc_type: DocumentType;
+  label: string;
+  supports_expiry?: boolean;
+  applicable?: boolean;
+  applicable_note?: string | null;
+  document: RiderDocument | null;
 }
 
 export interface DocumentsOverview {
-  required: { doc_type: DocumentType; label: string; document: RiderDocument | null }[];
+  required: DocumentOverviewSlot[];
+  compliance?: DocumentOverviewSlot[];
   ready: boolean;
   missing: string[];
+  expired_count?: number;
+  expiring_soon_count?: number;
 }
 
 export interface RiderBalance {
@@ -648,6 +692,8 @@ export interface PaymentRow {
   commission: number;
   commission_pct: number;
   rider_earning: number;
+  toll_fee?: number;
+  toll_note?: string | null;
   status: "pending" | "collected" | "disputed" | "waived";
   method: string;
   created_at: string | null;

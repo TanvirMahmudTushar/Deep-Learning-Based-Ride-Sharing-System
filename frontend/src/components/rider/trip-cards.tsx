@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
-import { Banknote, Check, Clock, ExternalLink, Loader2, MapPin, Navigation, Navigation2, Phone, ShieldAlert, Star, X } from "lucide-react";
+import { AlertTriangle, Banknote, Check, Clock, CornerDownRight, ExternalLink, Layers, Loader2, MapPin, Navigation, Navigation2, Phone, ShieldAlert, Star, X } from "lucide-react";
 import { TripStatusBadge, VehicleTag } from "@/components/ride-bits";
 import { RiderCancelDialog } from "@/components/rider/cancel-dialog";
 import { TripChat } from "@/components/trip-chat";
@@ -16,7 +16,7 @@ import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
 import { SPRING_UI } from "@/components/ui/motion";
-import { api } from "@/lib/api";
+import { api, apiWithRetry } from "@/lib/api";
 import { formatTaka } from "@/lib/format";
 import { haversineKm } from "@/lib/geo";
 import { riderKm, riderMinutes, riderTripStatusLabel, riderVehicleLabel, translateRiderError, useRiderLang } from "@/lib/rider-i18n";
@@ -26,6 +26,13 @@ import type { LatLng, Offer, RiderMe, Trip } from "@/lib/types";
 const OFFER_SECONDS = 30;
 /** Start/complete further than this from the pickup/drop-off asks for a second tap. */
 const FAR_KM = 0.3;
+const MAX_TOLL_BDT = 500;
+
+const DHAKA_TOLL_PRESETS: { label: string; bn: string; note: string; feeByVehicle: Record<"bike" | "cng" | "car", number> }[] = [
+  { label: "Mayor Hanif Flyover", bn: "মেয়র হানিফ ফ্লাইওভার", note: "Mayor Hanif Flyover", feeByVehicle: { bike: 10, cng: 25, car: 60 } },
+  { label: "Elevated Expressway", bn: "এলিভেটেড এক্সপ্রেসওয়ে", note: "Dhaka Elevated Expressway", feeByVehicle: { bike: 0, cng: 0, car: 80 } },
+  { label: "Padma / Bridge Toll", bn: "সেতু টোল", note: "Bridge toll", feeByVehicle: { bike: 30, cng: 80, car: 120 } },
+];
 
 function useNow(intervalMs: number) {
   const [now, setNow] = useState(() => Date.now());
@@ -57,20 +64,11 @@ function initials(name: string) {
     .join("");
 }
 
-export function OfferCard({
-  offer,
-  me,
-  onDone,
-  className,
-}: {
-  offer: Offer;
-  me: RiderMe;
-  onDone: () => void;
-  className?: string;
-}) {
-  const { lang, tx } = useRiderLang();
+function useOfferResponder(offer: Offer, onDone: () => void, acceptMsg?: string, declineMsg?: string) {
+  const { tx } = useRiderLang();
   const now = useNow(500);
   const [busy, setBusy] = useState<"accept" | "decline" | null>(null);
+  const [retryNote, setRetryNote] = useState<string | null>(null);
   const expiredFired = useRef(false);
   const offerKey = `${offer.trip.id}:${offer.expires_at}:${offer.remaining_seconds}`;
   const [anchor, setAnchor] = useState<{ key: string; at: number; remaining: number }>(() => ({
@@ -87,7 +85,6 @@ export function OfferCard({
   }
   const left = Math.max(0, Math.min(OFFER_SECONDS, anchor.remaining - (now - anchor.at) / 1000));
   const progressPct = Math.max(0, Math.min(100, (left / OFFER_SECONDS) * 100));
-  const t = offer.trip;
 
   useEffect(() => {
     expiredFired.current = false;
@@ -102,15 +99,43 @@ export function OfferCard({
 
   async function respond(kind: "accept" | "decline") {
     setBusy(kind);
+    setRetryNote(null);
     await run(
-      () => api(`/api/rider/offers/${t.id}/${kind}`, { method: "POST" }),
+      () =>
+        kind === "accept"
+          ? apiWithRetry(`/api/rider/offers/${offer.trip.id}/accept`, {
+              method: "POST",
+              onRetry: (attempt, maxRetries) =>
+                setRetryNote(tx(`Retrying (${attempt}/${maxRetries})…`, `পুনরায় চেষ্টা (${attempt}/${maxRetries})…`)),
+            })
+          : api(`/api/rider/offers/${offer.trip.id}/decline`, { method: "POST" }),
       kind === "accept"
-        ? tx("Trip accepted. Head to the pickup.", "ট্রিপ গৃহীত হয়েছে। পিকআপে রওনা দিন।")
-        : tx("Request rejected", "অনুরোধ বাতিল করা হয়েছে"),
+        ? acceptMsg ?? tx("Trip accepted. Head to the pickup.", "ট্রিপ গৃহীত হয়েছে। পিকআপে রওনা দিন।")
+        : declineMsg ?? tx("Request rejected", "অনুরোধ বাতিল করা হয়েছে"),
     );
     setBusy(null);
+    setRetryNote(null);
     onDone();
   }
+
+  return { left, progressPct, busy, retryNote, respond };
+}
+
+export function OfferCard({
+  offer,
+  me,
+  onDone,
+  className,
+}: {
+  offer: Offer;
+  me: RiderMe;
+  onDone: () => void;
+  className?: string;
+}) {
+  const { lang, tx } = useRiderLang();
+  const { left, progressPct, busy, retryNote, respond } = useOfferResponder(offer, onDone);
+  const t = offer.trip;
+  const landmark = (offer.pickup_landmark ?? t.pickup_landmark)?.trim() || null;
 
   return (
     <div className={cn("space-y-3 rounded-2xl border border-ring/60 bg-background/95 p-4 shadow-2xl backdrop-blur-md", className)}>
@@ -206,6 +231,18 @@ export function OfferCard({
             <span className="font-medium">{t.pickup_address}</span>
           </div>
         </div>
+        {landmark && (
+          <div
+            data-testid="offer-pickup-landmark"
+            className="flex items-start gap-1.5 rounded-lg border border-amber-400/35 bg-amber-400/10 px-2.5 py-1.5 text-xs text-amber-200"
+          >
+            <CornerDownRight className="mt-0.5 size-3.5 shrink-0 text-amber-300" />
+            <div className="min-w-0">
+              <span className="font-semibold">{tx("Pickup landmark:", "পিকআপ ল্যান্ডমার্ক:")} </span>
+              <span className="break-words text-foreground">{landmark}</span>
+            </div>
+          </div>
+        )}
         <div className="flex items-start gap-2">
           <span className="mt-1.5 size-2 shrink-0 rounded-full border-2 border-foreground" />
           <div className="min-w-0 flex-1">
@@ -214,6 +251,20 @@ export function OfferCard({
           </div>
         </div>
       </div>
+
+      {t.route_warnings && t.route_warnings.length > 0 && (
+        <div className="flex flex-wrap gap-1.5" data-testid="offer-corridor-warnings">
+          {t.route_warnings.map((w) => (
+            <span
+              key={w.code}
+              className="inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-medium text-amber-200"
+            >
+              <AlertTriangle className="size-3 shrink-0" />
+              {tx(`Bike restricted: ${w.corridor}`, `বাইক নিষিদ্ধ: ${w.corridor}`)}
+            </span>
+          ))}
+        </div>
+      )}
 
       {/* Clearly separated Reject & Accept buttons with spring press */}
       <div className="grid grid-cols-2 gap-4 pt-0.5">
@@ -237,9 +288,140 @@ export function OfferCard({
             className="h-12 w-full bg-emerald-500 font-semibold text-emerald-950 hover:bg-emerald-400"
             onClick={() => respond("accept")}
           >
-            {busy === "accept" ? <Loader2 className="animate-spin" /> : <Check className="size-4" />} {tx("Accept", "গ্রহণ করুন")}
+            {busy === "accept" ? <Loader2 className="animate-spin" /> : <Check className="size-4" />}{" "}
+            {busy === "accept" && retryNote ? retryNote : tx("Accept", "গ্রহণ করুন")}
           </Button>
         </motion.div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Compact back-to-back offer banner shown above the BottomSheet while finishing a current drop-off.
+ * Intentionally compact so it never covers ActiveTripCard's "Complete Trip" action on 390x844 screens.
+ */
+export function ChainedOfferBanner({
+  offer,
+  onDone,
+  className,
+}: {
+  offer: Offer;
+  onDone: () => void;
+  className?: string;
+}) {
+  const { lang, tx } = useRiderLang();
+  const { left, progressPct, busy, retryNote, respond } = useOfferResponder(
+    offer,
+    onDone,
+    tx("Next ride queued! Complete this trip to start it.", "পরবর্তী রাইড কিউ করা হয়েছে! এটি শেষ হলে শুরু হবে।"),
+    tx("Chained offer declined", "পরবর্তী অনুরোধ বাতিল করা হয়েছে"),
+  );
+  const t = offer.trip;
+  const landmark = (offer.pickup_landmark ?? t.pickup_landmark)?.trim() || null;
+
+  return (
+    <div
+      data-testid="chained-offer-banner"
+      className={cn(
+        "space-y-1.5 rounded-2xl border border-emerald-400/45 bg-background/95 p-2.5 shadow-xl backdrop-blur-md",
+        className,
+      )}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <Layers className="size-3.5 shrink-0 text-emerald-400" />
+          <span className="truncate text-[11px] font-semibold uppercase tracking-wide text-emerald-300">
+            {tx("Next ride near drop-off", "ড্রপ-অফের কাছে পরবর্তী রাইড")}
+          </span>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <span className="text-sm font-bold tabular-nums">{formatTaka(t.fare_estimate)}</span>
+          <span className="inline-flex items-center gap-0.5 rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-semibold tabular-nums">
+            <Clock className="size-2.5" /> {Math.ceil(left)}
+            {tx("s", "সে.")}
+          </span>
+        </div>
+      </div>
+
+      <Progress value={progressPct} className="h-1" />
+
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <div className="min-w-0 flex-1 truncate">
+          <span className="font-medium">{t.passenger_name}</span>
+          <span className="text-muted-foreground"> · {t.pickup_address}</span>
+          {landmark && <span className="text-amber-300"> ({landmark})</span>}
+        </div>
+        <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+          +{riderKm(offer.pickup_distance_km, lang)} · {riderKm(t.distance_km, lang)}
+        </span>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={!!busy}
+          className="h-8 border-red-400/40 text-xs text-red-300 hover:bg-red-500/15"
+          onClick={() => void respond("decline")}
+        >
+          {busy === "decline" ? <Loader2 className="size-3.5 animate-spin" /> : <X className="size-3.5" />}{" "}
+          {tx("Decline", "বাতিল")}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          disabled={!!busy}
+          className="h-8 bg-emerald-500 text-xs font-semibold text-emerald-950 hover:bg-emerald-400"
+          onClick={() => void respond("accept")}
+        >
+          {busy === "accept" ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}{" "}
+          {busy === "accept" && retryNote ? retryNote : tx("Queue Next Ride", "পরবর্তীটি গ্রহণ করুন")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Shows the already-accepted queued trip inside the sheet without interfering with the current drop-off. */
+export function QueuedTripBanner({ trip, onChanged }: { trip: Trip; onChanged: () => void }) {
+  const { lang, tx } = useRiderLang();
+  const [busy, setBusy] = useState(false);
+
+  async function release() {
+    setBusy(true);
+    const ok = await run(
+      () => api(`/api/rider/trips/${trip.id}/cancel`, { json: { reason: "other" } }),
+      tx("Queued ride released", "কিউ করা রাইড ছেড়ে দেওয়া হয়েছে"),
+    );
+    setBusy(false);
+    if (ok) onChanged();
+  }
+
+  return (
+    <div
+      data-testid="queued-trip-banner"
+      className="space-y-1.5 rounded-xl border border-emerald-400/35 bg-emerald-500/10 p-3 text-xs"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-1.5 font-semibold text-emerald-300">
+          <Layers className="size-3.5 shrink-0" />
+          <span className="truncate">{tx("Queued next trip (starts after drop-off)", "পরবর্তী কিউ করা ট্রিপ (ড্রপ-অফের পর শুরু)")}</span>
+        </div>
+        <span className="shrink-0 font-bold tabular-nums text-foreground">{formatTaka(trip.fare_estimate)}</span>
+      </div>
+      <div className="text-muted-foreground">
+        <span className="font-medium text-foreground">{trip.passenger_name}</span> · {trip.pickup_address}
+        {trip.pickup_landmark ? ` (${trip.pickup_landmark})` : ""} · {riderKm(trip.distance_km, lang)}
+      </div>
+      <div className="flex items-center justify-between gap-2 pt-0.5">
+        <span className="text-[11px] text-muted-foreground">
+          {tx("Activates automatically when you complete this ride.", "বর্তমান ট্রিপ শেষ করলে স্বয়ংক্রিয়ভাবে চালু হবে।")}
+        </span>
+        <Button type="button" size="sm" variant="ghost" className="h-7 shrink-0 px-2 text-xs text-red-300 hover:text-red-200" disabled={busy} onClick={() => void release()}>
+          {busy ? <Loader2 className="size-3 animate-spin" /> : tx("Release", "ছেড়ে দিন")}
+        </Button>
       </div>
     </div>
   );
@@ -264,7 +446,12 @@ export function ActiveTripCard({
   const [safetyKind, setSafetyKind] = useState<"rider_sos" | "traffic_stop_checkin">("rider_sos");
   const [safetyNote, setSafetyNote] = useState("");
   const [safetyBusy, setSafetyBusy] = useState(false);
+  const [tollOpen, setTollOpen] = useState(false);
+  const [tollFeeInput, setTollFeeInput] = useState(() => (trip.toll_fee ? String(trip.toll_fee) : ""));
+  const [tollNoteInput, setTollNoteInput] = useState(() => trip.toll_note ?? "");
+  const [tollBusy, setTollBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [retryNote, setRetryNote] = useState<string | null>(null);
 
   // Status steps:
   // 1. to_pickup (accepted && !trip.arrived_at)
@@ -283,8 +470,38 @@ export function ActiveTripCard({
     setConfirmFar(false);
     setCancelOpen(false);
     setSafetyOpen(false);
+    setTollOpen(false);
+    setTollFeeInput(trip.toll_fee ? String(trip.toll_fee) : "");
+    setTollNoteInput(trip.toll_note ?? "");
     setActionError(null);
-  }, [trip.id, trip.status, stage]);
+    setRetryNote(null);
+  }, [trip.id, trip.status, stage, trip.toll_fee, trip.toll_note]);
+
+  function parsedToll(): { valid: boolean; fee: number; note: string } {
+    const raw = tollFeeInput.trim();
+    if (!raw) return { valid: true, fee: 0, note: "" };
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 0 || n > MAX_TOLL_BDT) return { valid: false, fee: 0, note: "" };
+    return { valid: true, fee: Math.round(n * 100) / 100, note: tollNoteInput.trim() };
+  }
+
+  async function saveTollOnly() {
+    const parsed = parsedToll();
+    if (!parsed.valid) {
+      toast.error(isBn ? `টোল ৳0 থেকে ৳${MAX_TOLL_BDT} এর মধ্যে হতে হবে` : `Toll fee must be between ৳0 and ৳${MAX_TOLL_BDT}`);
+      return;
+    }
+    setTollBusy(true);
+    const ok = await run(
+      () => api(`/api/rider/trips/${trip.id}/toll`, { json: { toll_fee: parsed.fee, toll_note: parsed.note } }),
+      parsed.fee > 0 ? tx("Toll saved to trip total", "ট্রিপের মোটে টোল যোগ হয়েছে") : tx("Toll cleared", "টোল মুছে ফেলা হয়েছে"),
+    );
+    setTollBusy(false);
+    if (ok) {
+      setTollOpen(false);
+      onChanged();
+    }
+  }
 
   async function submitSafety() {
     setSafetyBusy(true);
@@ -320,8 +537,20 @@ export function ActiveTripCard({
   async function act(path: string, success: string, json?: unknown) {
     setBusy(true);
     setActionError(null);
+    setRetryNote(null);
     try {
-      await api(`/api/rider/trips/${trip.id}/${path}`, json === undefined ? { method: "POST" } : { json });
+      const critical = path === "arrived" || path === "start" || path === "complete";
+      const req = {
+        ...(json === undefined ? { method: "POST" } : { json }),
+        onRetry: (attempt: number, maxRetries: number) =>
+          setRetryNote(
+            tx(
+              `Connection unstable — retrying (${attempt}/${maxRetries})…`,
+              `সংযোগ অস্থির — পুনরায় চেষ্টা (${attempt}/${maxRetries})…`,
+            ),
+          ),
+      };
+      await (critical ? apiWithRetry(`/api/rider/trips/${trip.id}/${path}`, req) : api(`/api/rider/trips/${trip.id}/${path}`, req));
       toast.success(success);
       onChanged();
     } catch (e) {
@@ -331,6 +560,7 @@ export function ActiveTripCard({
       toast.error(msg);
     } finally {
       setBusy(false);
+      setRetryNote(null);
       setConfirmFar(false);
     }
   }
@@ -345,14 +575,26 @@ export function ActiveTripCard({
     } else if (stage === "at_pickup") {
       void act("start", tx("Trip started. Heading to destination.", "ট্রিপ শুরু হয়েছে। গন্তব্যের দিকে এগিয়ে যান।"));
     } else if (stage === "ongoing") {
-      void act("complete", tx("Trip completed. Collect the cash.", "ট্রিপ সম্পন্ন হয়েছে। নগদ অর্থ বুঝে নিন।"));
+      const parsed = parsedToll();
+      if (!parsed.valid) {
+        toast.error(isBn ? `টোল ৳0 থেকে ৳${MAX_TOLL_BDT} এর মধ্যে হতে হবে` : `Toll fee must be between ৳0 and ৳${MAX_TOLL_BDT}`);
+        setConfirmFar(false);
+        return;
+      }
+      const changed = parsed.fee !== (trip.toll_fee ?? 0) || (parsed.fee > 0 && parsed.note !== (trip.toll_note ?? ""));
+      void act(
+        "complete",
+        tx("Trip completed. Collect the cash.", "ট্রিপ সম্পন্ন হয়েছে। নগদ অর্থ বুঝে নিন।"),
+        changed ? { toll_fee: parsed.fee, toll_note: parsed.note } : undefined,
+      );
     }
   }
 
-  const gmapsNavUrl = `https://www.google.com/maps/dir/?api=1&destination=${target.lat},${target.lng}&travelmode=driving`;
+  const isBikeNav = (trip.navigation_mode ?? (trip.vehicle_type === "bike" ? "two_wheeler" : "driving")) === "two_wheeler";
+  const gmapsNavUrl = `https://www.google.com/maps/dir/?api=1&destination=${target.lat},${target.lng}&travelmode=${isBikeNav ? "two-wheeler" : "driving"}`;
   const osmNavUrl =
     position && Number.isFinite(position.lat) && Number.isFinite(position.lng)
-      ? `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${position.lat},${position.lng};${target.lat},${target.lng}`
+      ? `https://www.openstreetmap.org/directions?engine=${isBikeNav ? "fossgis_osrm_bike" : "fossgis_osrm_car"}&route=${position.lat},${position.lng};${target.lat},${target.lng}`
       : `https://www.openstreetmap.org/?mlat=${target.lat}&mlon=${target.lng}#map=16/${target.lat}/${target.lng}`;
 
   const etaDisplay =
@@ -415,13 +657,22 @@ export function ActiveTripCard({
         />
         <span className="text-right">
           <span className="block font-semibold tabular-nums text-base">
-            {formatTaka(Math.max(0, trip.fare_estimate + (trip.fee_adjustment ?? 0)))} {tx("cash", "নগদ")}
+            {formatTaka(Math.max(0, trip.fare_estimate + (trip.fee_adjustment ?? 0) + (trip.toll_fee ?? 0)))} {tx("cash", "নগদ")}
           </span>
-          {!!trip.fee_adjustment && (
+          {(!!trip.fee_adjustment || !!(trip.toll_fee ?? 0)) && (
             <span className="block text-xs text-muted-foreground">
-              {trip.fee_adjustment > 0
-                ? `${tx("incl.", "সহ")} ${formatTaka(trip.fee_adjustment)} ${tx("earlier fee", "পূর্ববর্তী ফি")}`
-                : `${tx("after", "বাদে")} ${formatTaka(-trip.fee_adjustment)} ${tx("credit", "ক্রেডিট")}`}
+              {[
+                trip.fee_adjustment
+                  ? trip.fee_adjustment > 0
+                    ? `${tx("incl.", "সহ")} ${formatTaka(trip.fee_adjustment)} ${tx("earlier fee", "পূর্ববর্তী ফি")}`
+                    : `${tx("after", "বাদে")} ${formatTaka(-trip.fee_adjustment)} ${tx("credit", "ক্রেডিট")}`
+                  : null,
+                (trip.toll_fee ?? 0) > 0
+                  ? `${tx("incl.", "সহ")} ${formatTaka(trip.toll_fee)} ${tx("toll", "টোল")}`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </span>
           )}
         </span>
@@ -497,6 +748,23 @@ export function ActiveTripCard({
               {trip.pickup_address}
             </span>
           </div>
+          {trip.pickup_landmark && (
+            <div
+              data-testid="active-pickup-landmark"
+              className={cn(
+                "flex items-start gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs",
+                stage === "ongoing"
+                  ? "border-border/70 bg-background/60 text-muted-foreground"
+                  : "border-amber-400/40 bg-amber-400/12 text-amber-200",
+              )}
+            >
+              <CornerDownRight className={cn("mt-0.5 size-3.5 shrink-0", stage === "ongoing" ? "text-muted-foreground" : "text-amber-300")} />
+              <div className="min-w-0">
+                <span className="font-semibold">{tx("Pickup note:", "পিকআপ নির্দেশনা:")} </span>
+                <span className="break-words text-foreground">{trip.pickup_landmark}</span>
+              </div>
+            </div>
+          )}
           <div className={cn("flex items-start gap-2", stage === "ongoing" ? "text-sm font-medium text-foreground" : "text-xs text-muted-foreground")}>
             <MapPin className={cn("mt-0.5 size-3.5 shrink-0", stage === "ongoing" ? "text-primary" : "text-muted-foreground")} />
             <span className="min-w-0 leading-snug">
@@ -514,26 +782,50 @@ export function ActiveTripCard({
             href={gmapsNavUrl}
             target="_blank"
             rel="noopener noreferrer"
+            data-nav-mode={isBikeNav ? "two-wheeler" : "driving"}
             whileHover={{ y: -1 }}
             whileTap={{ scale: 0.97 }}
             transition={SPRING_UI}
             className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-background border px-3 py-2 text-xs font-semibold shadow-xs hover:bg-muted"
           >
-            <Navigation2 className="size-3.5 text-primary" /> {tx("Navigate (Google Maps)", "গুগল ম্যাপে দিকনির্দেশ")}
+            <Navigation2 className="size-3.5 text-primary" />{" "}
+            {isBikeNav ? tx("Bike Route (Maps)", "বাইক রুট (গুগল ম্যাপ)") : tx("Drive Route (Maps)", "গাড়ির রুট (গুগল ম্যাপ)")}
           </motion.a>
           <motion.a
             href={osmNavUrl}
             target="_blank"
             rel="noopener noreferrer"
+            data-nav-mode={isBikeNav ? "two-wheeler" : "driving"}
             whileHover={{ y: -1 }}
             whileTap={{ scale: 0.97 }}
             transition={SPRING_UI}
             className="inline-flex items-center justify-center gap-1 rounded-lg bg-background border px-2.5 py-2 text-xs text-muted-foreground hover:bg-muted"
-            title={tx("OpenStreetMap directions", "ওপেনস্ট্রিটম্যাপ দিকনির্দেশ")}
+            title={
+              isBikeNav
+                ? tx("OpenStreetMap two-wheeler directions", "ওপেনস্ট্রিটম্যাপ বাইক দিকনির্দেশ")
+                : tx("OpenStreetMap driving directions", "ওপেনস্ট্রিটম্যাপ গাড়ির দিকনির্দেশ")
+            }
           >
-            OSM <ExternalLink className="size-3" />
+            {isBikeNav ? tx("OSM Bike", "OSM বাইক") : "OSM"} <ExternalLink className="size-3" />
           </motion.a>
         </div>
+
+        {trip.route_warnings && trip.route_warnings.length > 0 && (
+          <div className="space-y-1.5 pt-1" data-testid="bike-corridor-warning">
+            {trip.route_warnings.map((w) => (
+              <div
+                key={w.code}
+                className="flex items-start gap-2 rounded-lg border border-amber-400/40 bg-amber-500/12 px-2.5 py-2 text-xs text-amber-200"
+              >
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-300" />
+                <div className="min-w-0">
+                  <div className="font-semibold text-foreground">{w.corridor}</div>
+                  <div className="text-[11px] leading-snug">{isBn ? w.bn_message : w.message}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
 
         {stage === "at_pickup" && (
           <div className="mt-1 flex items-center gap-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 p-2 text-xs text-emerald-400">
@@ -544,6 +836,100 @@ export function ActiveTripCard({
       </div>
 
       <TripChat basePath={`/api/rider/trips/${trip.id}`} otherName={trip.passenger_name.split(" ")[0]} canSend />
+
+      {stage === "ongoing" && (
+        <div className="space-y-2.5 rounded-xl border p-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold">
+                {tx("Bridge / Flyover Toll", "সেতু / ফ্লাইওভার টোল")}
+                {(trip.toll_fee ?? 0) > 0 && (
+                  <span className="ml-1.5 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-300 tabular-nums">
+                    +{formatTaka(trip.toll_fee)}
+                  </span>
+                )}
+              </div>
+              <div className="truncate text-[11px] text-muted-foreground">
+                {(trip.toll_fee ?? 0) > 0
+                  ? `${trip.toll_note || tx("Added to passenger cash total", "যাত্রীর মোট বিলে যুক্ত")} (0% ${tx("cut", "ফি")})`
+                  : tx("Log pass-through Dhaka toll before completing ride", "ট্রিপ শেষের আগে ফ্লাইওভার/সেতু টোল যুক্ত করুন")}
+              </div>
+            </div>
+            <Button type="button" size="sm" variant="outline" className="h-8 shrink-0 text-xs" onClick={() => setTollOpen((v) => !v)}>
+              {tollOpen ? tx("Hide", "লুকান") : (trip.toll_fee ?? 0) > 0 ? tx("Edit", "বদলান") : tx("Add Toll", "টোল যোগ")}
+            </Button>
+          </div>
+          {tollOpen && (
+            <div className="space-y-2.5 border-t pt-2.5">
+              <div className="flex flex-wrap gap-1.5">
+                {DHAKA_TOLL_PRESETS.filter((p) => p.feeByVehicle[trip.vehicle_type] > 0).map((preset) => {
+                  const amount = preset.feeByVehicle[trip.vehicle_type];
+                  return (
+                    <button
+                      key={preset.note}
+                      type="button"
+                      onClick={() => {
+                        setTollFeeInput(String(amount));
+                        setTollNoteInput(preset.note);
+                      }}
+                      className="rounded-full border bg-muted/40 px-2.5 py-1 text-[11px] font-medium hover:bg-muted"
+                    >
+                      {isBn ? preset.bn : preset.label} · {formatTaka(amount)}
+                    </button>
+                  );
+                })}
+                {(tollFeeInput || (trip.toll_fee ?? 0) > 0) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTollFeeInput("0");
+                      setTollNoteInput("");
+                    }}
+                    className="rounded-full border px-2.5 py-1 text-[11px] text-muted-foreground hover:text-foreground"
+                  >
+                    {tx("Clear (৳0)", "মুছুন (৳0)")}
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <div className="space-y-1">
+                  <Label htmlFor="active-toll-amount" className="text-[11px]">
+                    {tx("Amount (৳)", "পরিমাণ (৳)")}
+                  </Label>
+                  <Input
+                    id="active-toll-amount"
+                    type="number"
+                    min={0}
+                    max={MAX_TOLL_BDT}
+                    step="1"
+                    value={tollFeeInput}
+                    onChange={(e) => setTollFeeInput(e.target.value)}
+                    placeholder="0"
+                    className="h-9 text-sm tabular-nums"
+                  />
+                </div>
+                <div className="col-span-2 space-y-1">
+                  <Label htmlFor="active-toll-note" className="text-[11px]">
+                    {tx("Bridge / flyover note", "ফ্লাইওভার / সেতুর নাম")}
+                  </Label>
+                  <Input
+                    id="active-toll-note"
+                    value={tollNoteInput}
+                    onChange={(e) => setTollNoteInput(e.target.value)}
+                    maxLength={120}
+                    placeholder={tx("e.g. Mayor Hanif Flyover", "যেমন: মেয়র হানিফ ফ্লাইওভার")}
+                    className="h-9 text-xs"
+                  />
+                </div>
+              </div>
+              <Button type="button" size="sm" className="h-9 w-full" disabled={tollBusy} onClick={() => void saveTollOnly()}>
+                {tollBusy && <Loader2 className="size-3.5 animate-spin" />}
+                {tx("Save Toll", "টোল সংরক্ষণ করুন")}
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
 
       {trip.has_alert && (
         <Alert variant="destructive">
@@ -579,6 +965,13 @@ export function ActiveTripCard({
             }
           />
         </div>
+      )}
+
+      {retryNote && (
+        <Alert className="border-amber-400/40 bg-amber-400/10 py-2 text-xs text-amber-200" data-testid="retrying-transition-alert">
+          <Loader2 className="size-3.5 animate-spin" />
+          <AlertDescription className="text-xs text-amber-200">{retryNote}</AlertDescription>
+        </Alert>
       )}
 
       {actionError && (
@@ -629,7 +1022,10 @@ export function ActiveTripCard({
             onClick={handleAction}
           >
             {busy ? (
-              <Loader2 className="size-5 animate-spin" />
+              <>
+                <Loader2 className="size-5 animate-spin" />
+                {retryNote && <span className="ml-1.5 text-sm">{retryNote}</span>}
+              </>
             ) : stage === "to_pickup" ? (
               <>
                 <MapPin className="size-5 mr-1.5" />
@@ -746,48 +1142,131 @@ export function ActiveTripCard({
 
 export function CollectCard({ trip, onDone }: { trip: Trip; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
-  const { isBn, tx } = useRiderLang();
+  const [retryNote, setRetryNote] = useState<string | null>(null);
+  const [editingToll, setEditingToll] = useState(false);
   const p = trip.payment!;
+  const initialToll = p.toll_fee ?? trip.toll_fee ?? 0;
+  const [tollAmount, setTollAmount] = useState(() => (initialToll > 0 ? String(initialToll) : ""));
+  const [tollNote, setTollNote] = useState(() => trip.toll_note ?? "");
+  const { isBn, tx } = useRiderLang();
+
+  const parsedDraft = Number(tollAmount.trim() || "0");
+  const draftToll = editingToll && Number.isFinite(parsedDraft) && parsedDraft >= 0 && parsedDraft <= MAX_TOLL_BDT ? Math.round(parsedDraft * 100) / 100 : initialToll;
+  const totalCash = Math.max(0, p.amount - initialToll + draftToll);
+  const totalEarning = Math.max(0, (p.rider_earning ?? 0) - initialToll + draftToll);
+  const baseFare = Math.max(0, p.amount - initialToll - (trip.fee_adjustment ?? 0));
+
   return (
     <div className="space-y-3 rounded-xl border border-emerald-400/40 bg-emerald-400/5 p-4">
-      <div className="flex items-center gap-2 font-medium">
-        <Banknote className="size-5 text-emerald-300" />{" "}
-        {isBn ? `${trip.passenger_name}-এর কাছ থেকে নগদ বুঝে নিন` : `Collect cash from ${trip.passenger_name}`}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2 font-medium">
+          <Banknote className="size-5 shrink-0 text-emerald-300" />
+          <span className="truncate">
+            {isBn ? `${trip.passenger_name}-এর কাছ থেকে নগদ বুঝে নিন` : `Collect cash from ${trip.passenger_name}`}
+          </span>
+        </div>
+        <Button type="button" size="sm" variant="ghost" className="h-7 shrink-0 px-2 text-xs" onClick={() => setEditingToll((v) => !v)}>
+          {editingToll ? tx("Done", "ঠিক আছে") : initialToll > 0 ? tx("Edit toll", "টোল বদলান") : tx("+ Toll", "+ টোল")}
+        </Button>
       </div>
-      <div className="text-3xl font-semibold tabular-nums">{formatTaka(p.amount)}</div>
+      <div className="text-3xl font-semibold tabular-nums">{formatTaka(totalCash)}</div>
+      <div className="space-y-1 rounded-lg bg-background/50 px-3 py-2 text-xs">
+        <div className="flex justify-between gap-2">
+          <span className="text-muted-foreground">{tx("Trip fare", "ট্রিপ ভাড়া")}</span>
+          <span className="tabular-nums">{formatTaka(baseFare)}</span>
+        </div>
+        {draftToll > 0 && (
+          <div className="flex justify-between gap-2">
+            <span className="min-w-0 truncate text-muted-foreground">
+              {tx("Toll", "টোল")}
+              {(editingToll ? tollNote.trim() : trip.toll_note) ? ` (${editingToll ? tollNote.trim() : trip.toll_note})` : ""}
+            </span>
+            <span className="shrink-0 font-medium tabular-nums">+{formatTaka(draftToll)}</span>
+          </div>
+        )}
+        {!!trip.fee_adjustment && (
+          <div className="flex justify-between gap-2">
+            <span className="text-muted-foreground">
+              {trip.fee_adjustment > 0 ? tx("Earlier cancel fee", "পূর্ববর্তী বাতিল ফি") : tx("Passenger credit", "যাত্রীর ক্রেডিট")}
+            </span>
+            <span className="tabular-nums">
+              {trip.fee_adjustment > 0 ? "+" : "−"}
+              {formatTaka(Math.abs(trip.fee_adjustment))}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {editingToll && (
+        <div className="space-y-2 rounded-lg border bg-background/70 p-2.5">
+          <div className="grid grid-cols-3 gap-2">
+            <div className="space-y-1">
+              <Label htmlFor="collect-toll-amount" className="text-[11px]">
+                {tx("Toll (৳)", "টোল (৳)")}
+              </Label>
+              <Input
+                id="collect-toll-amount"
+                type="number"
+                min={0}
+                max={MAX_TOLL_BDT}
+                step="1"
+                value={tollAmount}
+                onChange={(e) => setTollAmount(e.target.value)}
+                placeholder="0"
+                className="h-8 text-xs tabular-nums"
+              />
+            </div>
+            <div className="col-span-2 space-y-1">
+              <Label htmlFor="collect-toll-note" className="text-[11px]">
+                {tx("Bridge / flyover note", "সেতু / ফ্লাইওভার")}
+              </Label>
+              <Input
+                id="collect-toll-note"
+                value={tollNote}
+                onChange={(e) => setTollNote(e.target.value)}
+                maxLength={120}
+                placeholder={tx("e.g. Elevated Expressway", "যেমন: এলিভেটেড এক্সপ্রেসওয়ে")}
+                className="h-8 text-xs"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
       <p className="text-xs text-muted-foreground">
         {isBn
-          ? `আপনার আয় ${formatTaka(p.rider_earning)} · প্ল্যাটফর্ম কমিশন ${formatTaka(p.commission)} (পরে সমন্বয় হবে)`
-          : `Your earning ${formatTaka(p.rider_earning)} · platform commission ${formatTaka(p.commission)} (settled later)`}
+          ? `আপনার আয় ${formatTaka(totalEarning)} · প্ল্যাটফর্ম কমিশন ${formatTaka(p.commission)} (পরে সমন্বয় হবে)`
+          : `Your earning ${formatTaka(totalEarning)} · platform commission ${formatTaka(p.commission)} (settled later)`}
       </p>
-      {!!trip.fee_adjustment && (
-        <p className="text-xs text-muted-foreground">
-          {trip.fee_adjustment > 0
-            ? isBn
-              ? `যাত্রীর আগের ট্রিপের বিলম্বে বাতিল ফি ${formatTaka(trip.fee_adjustment)} যুক্ত আছে। এটি প্ল্যাটফর্ম পাবে।`
-              : `Includes a ${formatTaka(trip.fee_adjustment)} late-cancellation fee from the passenger's earlier ride. It goes to the platform, not your earning.`
-            : isBn
-              ? `যাত্রীর ${formatTaka(-trip.fee_adjustment)} ক্রেডিট ছিল। প্ল্যাটফর্ম এটি বহন করবে, আপনার আয় অপরিবর্তিত থাকবে।`
-              : `The passenger had a ${formatTaka(-trip.fee_adjustment)} credit. The platform covers it, so your earning is unchanged.`}
-        </p>
-      )}
       <motion.div whileTap={{ scale: 0.97 }} whileHover={{ y: -1 }} transition={SPRING_UI}>
         <Button
           type="button"
           className="h-12 w-full font-semibold text-base bg-emerald-500 text-emerald-950 hover:bg-emerald-400"
           disabled={busy}
           onClick={async () => {
+            if (editingToll && (!Number.isFinite(parsedDraft) || parsedDraft < 0 || parsedDraft > MAX_TOLL_BDT)) {
+              toast.error(isBn ? `টোল ৳0 থেকে ৳${MAX_TOLL_BDT} এর মধ্যে হতে হবে` : `Toll fee must be between ৳0 and ৳${MAX_TOLL_BDT}`);
+              return;
+            }
             setBusy(true);
-            await run(
-              () => api(`/api/rider/trips/${trip.id}/collect`, { method: "POST" }),
+            setRetryNote(null);
+            const hasChangedToll = editingToll && (draftToll !== initialToll || tollNote.trim() !== (trip.toll_note ?? ""));
+            const ok = await run(
+              () =>
+                apiWithRetry(`/api/rider/trips/${trip.id}/collect`, {
+                  ...(hasChangedToll ? { json: { toll_fee: draftToll, toll_note: tollNote.trim() } } : { method: "POST" }),
+                  onRetry: (attempt, maxRetries) =>
+                    setRetryNote(tx(`Retrying (${attempt}/${maxRetries})…`, `পুনরায় চেষ্টা (${attempt}/${maxRetries})…`)),
+                }),
               tx("Cash confirmed", "নগদ গ্রহণ নিশ্চিত হয়েছে"),
             );
             setBusy(false);
-            onDone();
+            setRetryNote(null);
+            if (ok) onDone();
           }}
         >
           {busy ? <Loader2 className="animate-spin" /> : <Check className="mr-1.5 size-5" />}{" "}
-          {tx("Cash received", "নগদ বুঝে পেয়েছি")}
+          {busy && retryNote ? retryNote : tx("Cash received", "নগদ বুঝে পেয়েছি")}
         </Button>
       </motion.div>
     </div>

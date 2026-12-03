@@ -111,7 +111,11 @@ function Body({ trip, onChanged }: { trip: Trip; onChanged: () => void }) {
 
       <div className="space-y-1.5 text-sm">
         <div className="flex gap-3">
-          <span className="mt-1.5 size-2 shrink-0 rounded-full bg-foreground" /> {trip.pickup_address}
+          <span className="mt-1.5 size-2 shrink-0 rounded-full bg-foreground" />
+          <div className="min-w-0">
+            <div>{trip.pickup_address}</div>
+            {trip.pickup_landmark && <div className="text-xs text-muted-foreground">Landmark: {trip.pickup_landmark}</div>}
+          </div>
         </div>
         <div className="flex gap-3">
           <span className="mt-1.5 size-2 shrink-0 rounded-full border-2 border-foreground" /> {trip.drop_address}
@@ -139,6 +143,14 @@ function Body({ trip, onChanged }: { trip: Trip; onChanged: () => void }) {
             <FareBreakdownView breakdown={trip.fare_breakdown} />
           ) : (
             <p className="text-sm">{formatTaka(trip.fare_final ?? trip.fare_estimate)}</p>
+          )}
+          {(trip.payment?.toll_fee ?? trip.toll_fee ?? 0) > 0 && (
+            <p className="flex justify-between gap-3 text-sm">
+              <span className="text-muted-foreground">
+                Toll / bridge fee{trip.toll_note ? ` (${trip.toll_note})` : ""}
+              </span>
+              <span className="tabular-nums">+{formatTaka(trip.payment?.toll_fee ?? trip.toll_fee)}</span>
+            </p>
           )}
           {!!trip.fee_adjustment && (
             <p className="flex justify-between gap-3 text-sm">

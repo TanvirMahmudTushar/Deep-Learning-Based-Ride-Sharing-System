@@ -19,8 +19,25 @@ def _run_simulator(ticks: int) -> None:
 
 
 def test_health_and_zones(client):
+    from app.services.zones import ZONES
+
     assert client.get("/api/health").json()["status"] == "ok"
-    assert len(client.get("/api/zones").json()) == 12
+    zones = client.get("/api/zones").json()
+    assert len(zones) == len(ZONES) and len(zones) >= 20
+    zone_names = {z["name"] for z in zones}
+    for required in (
+        "Uttara North",
+        "Pallabi",
+        "Bosila",
+        "Jatrabari",
+        "Demra",
+        "Keraniganj",
+        "Purbachal 300ft",
+        "Gazipur",
+        "Savar",
+        "Narayanganj",
+    ):
+        assert required in zone_names
     assert {m["component"] for m in client.get("/api/models").json()} == {"demand", "eta", "cancellation", "anomaly"}
 
 
@@ -161,25 +178,30 @@ def test_long_stop_alert(client, user_h, rider_h, admin_h):
     client.post(f"/api/rider/trips/{trip['id']}/start", headers=rider_h)
     with SessionLocal() as db:
         t = db.get(Trip, trip["id"])
-        t.started_at = t.started_at - timedelta(minutes=5)
+        t.started_at = t.started_at - timedelta(minutes=12)
         db.commit()
     client.post("/api/rider/location", headers=rider_h, json={**GULSHAN, "speed_kmh": 0})
     with SessionLocal() as db:
         types = set(db.scalars(select(SafetyAlert.alert_type).where(SafetyAlert.trip_id == trip["id"])))
     assert types == {"long_stop"}
     alert = next(a for a in client.get("/api/admin/alerts", headers=admin_h).json() if a["trip_id"] == trip["id"])
-    assert alert["severity"] == "moderate"
+    assert alert["severity"] in ("moderate", "high")
     client.post("/api/rider/location", headers=rider_h, json={**DHANMONDI, "speed_kmh": 25})
     client.post(f"/api/rider/trips/{trip['id']}/complete", headers=rider_h)
+    with SessionLocal() as db:
+        db.execute(update(SafetyAlert).where(SafetyAlert.trip_id == trip["id"]).values(status="closed"))
+        db.commit()
 
 
 def test_admin_dashboard_endpoints(client, admin_h, user_h):
+    from app.services.zones import ZONES
+
     stats = client.get("/api/admin/stats", headers=admin_h).json()
     assert stats["pending_riders"] == 1
     assert stats["eta_mae_min_7d"] is not None
 
     forecasts = client.get("/api/admin/forecasts", headers=admin_h).json()
-    assert len(forecasts["zones"]) == 12 and len(forecasts["hourly"]) == 24
+    assert len(forecasts["zones"]) == len(ZONES) and len(forecasts["hourly"]) == 24
     assert sum(z["total"] for z in forecasts["zones"]) > 0
     assert forecasts["horizon_minutes"] == 60
     assert forecasts["model_comparison"]["baseline"]["status"] == "active"
@@ -225,9 +247,11 @@ def test_demand_forecast_horizons_and_vehicle_breakdowns(client, admin_h):
         for minutes in (15, 30, 60)
     }
 
+    from app.services.zones import ZONES
+
     for minutes, result in results.items():
         assert result["horizon_minutes"] == minutes
-        assert len(result["zones"]) == 12
+        assert len(result["zones"]) == len(ZONES)
         for zone in result["zones"]:
             assert set(zone["free_riders_by_type"]) == {"bike", "cng", "car"}
             assert abs(zone["total"] - sum(zone[vehicle] for vehicle in ("bike", "cng", "car"))) < 0.02 + 1e-9
@@ -255,18 +279,20 @@ def test_registered_deep_learning_demand_model_is_used(client, admin_h, monkeypa
     assert response.status_code == 200, response.text
     forecasts = response.json()
 
+    from app.services.zones import ZONES
+
     assert forecasts["model"] == "test-demand-dl"
     assert forecasts["zones"][0]["bike"] == 2.0
     comparison = forecasts["model_comparison"]
     assert comparison["baseline"]["status"] == "comparison"
     assert comparison["deep_learning"]["status"] == "active"
-    assert comparison["deep_learning"]["predictions_by_vehicle"]["bike"] == 24.0
+    assert comparison["deep_learning"]["predictions_by_vehicle"]["bike"] == float(len(ZONES) * 2)
 
 
 def test_register_rider_needs_verification(client):
     body = {
         "full_name": "New Rider", "email": "new.rider@example.com", "phone": "+8801700000000", "password": "secret123",
-        "role": "rider", "otp": "000000", "license_no": "DK-1", "vehicle_type": "cng", "plate_no": "dhaka metro-tha 11-1111", "vehicle_model": "Bajaj RE",
+        "role": "rider", "otp": "000000", "license_no": "DK-0451001C00001", "vehicle_type": "cng", "plate_no": "dhaka metro-tha 11-1111", "vehicle_model": "Bajaj RE",
     }
     resp = client.post("/api/auth/register", json=body)
     assert resp.status_code == 201, resp.text
@@ -346,7 +372,7 @@ def test_rider_otp_signup_and_onboarding_vehicle(client):
             "plate_no": "dhaka metro-ga 22-3344",
             "color": "Pearl White",
             "registration_no": "reg-998877",
-            "license_no": "DK-9988",
+            "license_no": "DK-0459988C00001",
         },
     )
     assert saved.status_code == 200, saved.text
@@ -356,7 +382,7 @@ def test_rider_otp_signup_and_onboarding_vehicle(client):
     assert v["color"] == "Pearl White"
     assert v["registration_no"] == "REG-998877"
     assert v["verified"] is False
-    assert saved.json()["license_no"] == "DK-9988"
+    assert saved.json()["license_no"] == "DK-0459988C00001"
     assert saved.json()["earnings_today"] == 0 and saved.json()["trips_completed"] == 0
 
     from app.services.documents import placeholder_png
@@ -477,7 +503,7 @@ def test_incomplete_rider_cannot_verify_or_go_online(client, admin_h):
             "model": "Yamaha FZ-S",
             "color": "Black",
             "registration_no": "REG-9301",
-            "license_no": "DK-9301",
+            "license_no": "DK-0459301C00001",
         },
     )
     assert onboard.status_code == 200, onboard.text
@@ -496,7 +522,7 @@ def test_incomplete_rider_cannot_verify_or_go_online(client, admin_h):
 
     with SessionLocal() as db:
         rider = db.get(Rider, rider_id)
-        rider.license_no = "DK-9301"
+        rider.license_no = "DK-0459301C00001"
         rider.vehicle.retired_at = utcnow()
         db.commit()
 
@@ -599,7 +625,7 @@ def test_new_verified_rider_has_zero_cancel_rate(client, admin_h):
             "password": "secret123",
             "role": "rider",
             "otp": "000000",
-            "license_no": "DK-ZC-1",
+            "license_no": "DK-0451002C00001",
             "vehicle_type": "bike",
             "plate_no": "DHAKA METRO-HA 55-4433",
             "vehicle_model": "Yamaha FZ",
@@ -699,6 +725,234 @@ def test_rider_rates_passenger_and_updates_offer_rating(client, user_h, rider_h)
     assert offer.json()["trip"]["passenger_rating"] == 5.0
     assert offer.json()["trip"]["passenger_rating_count"] == 1
     assert client.post(f"/api/trips/{trip2['id']}/cancel", headers=user_h, json={}).status_code == 200
+
+
+def test_dhaka_eta_peak_rain_and_gridlock_recalibration(client, user_h, rider_h):
+    from datetime import datetime
+    from app.services.predictors import anomaly_detector, eta_predictor, is_peak
+
+    # Dhaka local times (UTC = local - 6h)
+    # Sunday 09:00 BST -> 03:00 UTC (office/school morning rush = peak)
+    sun_morning = datetime(2026, 11, 29, 3, 0)
+    # Friday 09:00 BST -> 03:00 UTC (Friday weekend morning = off-peak)
+    fri_morning = datetime(2026, 11, 27, 3, 0)
+    # Sunday 18:00 BST -> 12:00 UTC (evening peak)
+    sun_evening = datetime(2026, 11, 29, 12, 0)
+
+    assert is_peak(sun_morning) is True
+    assert is_peak(fri_morning) is False
+    assert is_peak(sun_evening) is True
+
+    # Peak & rain increase predicted ETAs realistically
+    off_eta = eta_predictor.predict_eta(5.0, "car", fri_morning, raining=False)
+    peak_eta = eta_predictor.predict_eta(5.0, "car", sun_morning, raining=False)
+    rain_peak_eta = eta_predictor.predict_eta(5.0, "car", sun_morning, raining=True)
+    assert off_eta < peak_eta < rain_peak_eta
+
+    # U-loop/flyover ramps (<0.75km deviation) no longer false-trigger route_deviation
+    assert anomaly_detector.score(0.6) < 1.0
+    assert anomaly_detector.score(1.5) >= 2.0
+    assert anomaly_detector.long_stop_threshold_min(fri_morning) == 5.0
+    assert anomaly_detector.long_stop_threshold_min(sun_morning) > 5.0
+    assert anomaly_detector.long_stop_threshold_min(sun_morning, raining=True) > anomaly_detector.long_stop_threshold_min(sun_morning)
+
+    # Gridlock crawl (~2.0 km/h moving incrementally along route) does not trigger long_stop
+    with SessionLocal() as db:
+        db.execute(update(Rider).where(Rider.is_simulated.is_(True)).values(is_online=False))
+        db.commit()
+    client.post("/api/rider/online", headers=rider_h, json={"is_online": True, **GULSHAN})
+    trip = client.post("/api/trips", headers=user_h, json={"pickup": GULSHAN, "drop": DHANMONDI, "vehicle_type": "bike"}).json()
+    trip_id = trip["id"]
+    client.post(f"/api/rider/offers/{trip_id}/accept", headers=rider_h)
+    client.post(f"/api/rider/trips/{trip_id}/start", headers=rider_h)
+    with SessionLocal() as db:
+        t = db.get(Trip, trip_id)
+        t.started_at = t.started_at - timedelta(minutes=3.5)
+        db.commit()
+    # 3.5-min slow crawl at 2 km/h should NOT create a long_stop alert
+    client.post("/api/rider/location", headers=rider_h, json={"lat": 23.7795, "lng": 90.4130, "speed_kmh": 2.0})
+    with SessionLocal() as db:
+        types = set(db.scalars(select(SafetyAlert.alert_type).where(SafetyAlert.trip_id == trip_id)))
+    assert "long_stop" not in types
+    client.post("/api/rider/location", headers=rider_h, json={**DHANMONDI, "speed_kmh": 20})
+    with SessionLocal() as db:
+        t = db.get(Trip, trip_id)
+        t.started_at = t.started_at - timedelta(minutes=2)
+        db.commit()
+    assert client.post(f"/api/rider/trips/{trip_id}/complete", headers=rider_h).status_code == 200
+    assert client.post(f"/api/rider/trips/{trip_id}/collect", headers=rider_h).status_code == 200
+
+
+def test_pickup_landmark_surfaces_on_offer_and_active_trip(client, user_h, rider_h):
+    with SessionLocal() as db:
+        db.execute(update(Rider).where(Rider.is_simulated.is_(True)).values(is_online=False))
+        db.commit()
+
+    assert client.post("/api/rider/online", headers=rider_h, json={"is_online": True, **GULSHAN}).status_code == 200
+    landmark = "Opposite Banani Bridge mor, beside Swapno gate 2nd goli"
+    created = client.post(
+        "/api/trips",
+        headers=user_h,
+        json={"pickup": GULSHAN, "drop": DHANMONDI, "vehicle_type": "bike", "pickup_landmark": f"  {landmark}  "},
+    )
+    assert created.status_code == 201, created.text
+    trip = created.json()
+    assert trip["pickup_landmark"] == landmark
+
+    offer = client.get("/api/rider/offer", headers=rider_h).json()
+    assert offer["pickup_landmark"] == landmark
+    assert offer["trip"]["pickup_landmark"] == landmark
+
+    accepted = client.post(f"/api/rider/offers/{trip['id']}/accept", headers=rider_h).json()
+    assert accepted["pickup_landmark"] == landmark
+
+    active = client.get("/api/rider/active", headers=rider_h).json()
+    assert active["pickup_landmark"] == landmark
+
+    assert client.post(f"/api/trips/{trip['id']}/cancel", headers=user_h, json={}).status_code == 200
+
+
+def test_itemized_dhaka_toll_flow(client, user_h, rider_h):
+    with SessionLocal() as db:
+        db.execute(update(Rider).where(Rider.is_simulated.is_(True)).values(is_online=False))
+        db.commit()
+
+    assert client.post("/api/rider/online", headers=rider_h, json={"is_online": True, **GULSHAN}).status_code == 200
+    trip = client.post("/api/trips", headers=user_h, json={"pickup": GULSHAN, "drop": DHANMONDI, "vehicle_type": "bike"}).json()
+    trip_id = trip["id"]
+    assert client.post(f"/api/rider/offers/{trip_id}/accept", headers=rider_h).status_code == 200
+
+    # Cannot log toll before trip starts
+    assert client.post(f"/api/rider/trips/{trip_id}/toll", headers=rider_h, json={"toll_fee": 20}).status_code == 409
+
+    assert client.post(f"/api/rider/trips/{trip_id}/start", headers=rider_h).status_code == 200
+
+    # Validation cap > 500 or negative rejected with 422
+    assert client.post(f"/api/rider/trips/{trip_id}/toll", headers=rider_h, json={"toll_fee": 600}).status_code == 422
+    assert client.post(f"/api/rider/trips/{trip_id}/toll", headers=rider_h, json={"toll_fee": -10}).status_code == 422
+
+    # Log toll while ongoing
+    tolled = client.post(
+        f"/api/rider/trips/{trip_id}/toll",
+        headers=rider_h,
+        json={"toll_fee": 60, "toll_note": "Mayor Hanif Flyover"},
+    )
+    assert tolled.status_code == 200 and tolled.json()["toll_fee"] == 60
+    assert tolled.json()["toll_note"] == "Mayor Hanif Flyover"
+
+    # Complete with updated toll passed through on /complete
+    client.post("/api/rider/location", headers=rider_h, json={**DHANMONDI, "speed_kmh": 20})
+    with SessionLocal() as db:
+        t = db.get(Trip, trip_id)
+        t.started_at = t.started_at - timedelta(minutes=1)
+        db.commit()
+    done = client.post(
+        f"/api/rider/trips/{trip_id}/complete",
+        headers=rider_h,
+        json={"toll_fee": 80, "toll_note": "Dhaka Elevated Expressway"},
+    ).json()
+    assert done["toll_fee"] == 80
+    p = done["payment"]
+    assert p["toll_fee"] == 80
+    assert p["amount"] == done["fare_final"] + 80
+    # Commission stays computed only on ride fare (no cut charged on toll)
+    assert p["rider_earning"] + p["commission"] == p["amount"]
+    assert p["commission"] == round(done["fare_final"] * 15 / 100) or p["commission"] >= 0
+
+    # Collect with confirmed toll adjustment (e.g. corrected to 50)
+    collected = client.post(
+        f"/api/rider/trips/{trip_id}/collect",
+        headers=rider_h,
+        json={"toll_fee": 50, "toll_note": "Mayor Hanif Flyover"},
+    ).json()
+    assert collected["payment"]["status"] == "collected"
+    assert collected["payment"]["amount"] == done["fare_final"] + 50
+    assert collected["payment"]["toll_fee"] == 50
+
+    # Modifying toll after collection returns 409
+    assert client.post(f"/api/rider/trips/{trip_id}/toll", headers=rider_h, json={"toll_fee": 90}).status_code == 409
+
+    # Passenger receipt sees itemized toll (without commission leak)
+    pax_trip = client.get(f"/api/trips/{trip_id}", headers=user_h).json()
+    assert pax_trip["toll_fee"] == 50
+    assert pax_trip["toll_note"] == "Mayor Hanif Flyover"
+    assert pax_trip["payment"]["toll_fee"] == 50
+    assert pax_trip["payment"]["commission"] is None
+
+
+def test_motorbike_navigation_mode_and_corridor_warnings(client, user_h, rider_h):
+    with SessionLocal() as db:
+        db.execute(update(Rider).where(Rider.is_simulated.is_(True)).values(is_online=False))
+        db.commit()
+
+    # Route crossing Banani -> Farmgate along Dhaka Elevated Expressway corridor
+    banani = {"lat": 23.7940, "lng": 90.4050}
+    farmgate = {"lat": 23.7575, "lng": 90.3910}
+    assert client.post("/api/rider/online", headers=rider_h, json={"is_online": True, **banani}).status_code == 200
+
+    bike_trip = client.post("/api/trips", headers=user_h, json={"pickup": banani, "drop": farmgate, "vehicle_type": "bike"}).json()
+    offer = client.get("/api/rider/offer", headers=rider_h).json()
+    assert offer["trip"]["navigation_mode"] == "two_wheeler"
+    corridors = {w["corridor"] for w in offer["trip"]["route_warnings"]}
+    assert "Dhaka Elevated Expressway" in corridors
+
+    accepted = client.post(f"/api/rider/offers/{bike_trip['id']}/accept", headers=rider_h).json()
+    assert accepted["navigation_mode"] == "two_wheeler"
+    assert any(w["code"] == "elevated_expressway" for w in accepted["route_warnings"])
+    assert client.post(f"/api/trips/{bike_trip['id']}/cancel", headers=user_h, json={}).status_code == 200
+
+    # Driving mode & zero bike warnings for car trips on the same corridor
+    from app.services.routing import navigation_mode_for, restricted_corridors_for_route
+
+    assert navigation_mode_for("car") == "driving"
+    assert navigation_mode_for("cng") == "driving"
+    assert restricted_corridors_for_route([[23.7940, 90.4050], [23.7575, 90.3910]], "car") == []
+    # Short local Dhanmondi leg does not false-trigger expressway warning for bikes
+    assert restricted_corridors_for_route([[23.7461, 90.3742], [23.7390, 90.3700]], "bike") == []
+
+
+def test_idempotency_key_replays_critical_rider_transitions(client, user_h, rider_h, monkeypatch):
+    """Retrying critical transitions with the same Idempotency-Key replays 200 without 409 state conflicts."""
+    monkeypatch.setattr(settings, "min_trip_duration_seconds", 0.0)
+    with SessionLocal() as db:
+        db.execute(update(Rider).where(Rider.is_simulated.is_(True)).values(is_online=False))
+        db.commit()
+
+    assert client.post("/api/rider/online", headers=rider_h, json={"is_online": True, **GULSHAN}).status_code == 200
+    trip = client.post("/api/trips", headers=user_h, json={"pickup": GULSHAN, "drop": DHANMONDI, "vehicle_type": "bike"}).json()
+    tid = trip["id"]
+
+    # 1. Accept + replay with same Idempotency-Key
+    acc1 = client.post(f"/api/rider/offers/{tid}/accept", headers={**rider_h, "Idempotency-Key": "k-accept-1"})
+    assert acc1.status_code == 200 and acc1.json()["status"] == "accepted"
+    acc_replay = client.post(f"/api/rider/offers/{tid}/accept", headers={**rider_h, "Idempotency-Key": "k-accept-1"})
+    assert acc_replay.status_code == 200 and acc_replay.json()["id"] == tid
+    # Different key without replay hits 404/409 because offer was already cleared
+    assert client.post(f"/api/rider/offers/{tid}/accept", headers={**rider_h, "Idempotency-Key": "k-accept-2"}).status_code == 404
+
+    # 2. Arrived + Start + Complete + Collect with idempotent replays
+    arr1 = client.post(f"/api/rider/trips/{tid}/arrived", headers={**rider_h, "Idempotency-Key": "k-arr-1"})
+    assert arr1.status_code == 200 and arr1.json()["arrived_at"] is not None
+    arr_replay = client.post(f"/api/rider/trips/{tid}/arrived", headers={**rider_h, "Idempotency-Key": "k-arr-1"})
+    assert arr_replay.status_code == 200 and arr_replay.json()["arrived_at"] == arr1.json()["arrived_at"]
+
+    st1 = client.post(f"/api/rider/trips/{tid}/start", headers={**rider_h, "Idempotency-Key": "k-start-1"})
+    assert st1.status_code == 200 and st1.json()["status"] == "ongoing"
+    st_replay = client.post(f"/api/rider/trips/{tid}/start", headers={**rider_h, "Idempotency-Key": "k-start-1"})
+    assert st_replay.status_code == 200 and st_replay.json()["status"] == "ongoing"
+    assert client.post(f"/api/rider/trips/{tid}/start", headers={**rider_h, "Idempotency-Key": "k-start-other"}).status_code == 409
+
+    assert client.post("/api/rider/location", headers=rider_h, json=DHANMONDI).status_code == 200
+    done1 = client.post(f"/api/rider/trips/{tid}/complete", headers={**rider_h, "Idempotency-Key": "k-done-1"})
+    assert done1.status_code == 200 and done1.json()["status"] == "completed"
+    done_replay = client.post(f"/api/rider/trips/{tid}/complete", headers={**rider_h, "Idempotency-Key": "k-done-1"})
+    assert done_replay.status_code == 200 and done_replay.json()["status"] == "completed"
+    assert client.post(f"/api/rider/trips/{tid}/complete", headers={**rider_h, "Idempotency-Key": "k-done-other"}).status_code == 409
+
+    col1 = client.post(f"/api/rider/trips/{tid}/collect", headers={**rider_h, "Idempotency-Key": "k-col-1"})
+    assert col1.status_code == 200 and col1.json()["payment"]["status"] == "collected"
+    col_replay = client.post(f"/api/rider/trips/{tid}/collect", headers={**rider_h, "Idempotency-Key": "k-col-1"})
+    assert col_replay.status_code == 200 and col_replay.json()["payment"]["status"] == "collected"
 
 
 

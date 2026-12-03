@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { formatDateTime, formatKm, formatMinutes, formatTaka } from "@/lib/format";
-import type { DocumentType, RiderDocument, TripStatus, VehicleType } from "@/lib/types";
+import type { DocumentExpiryStatus, DocumentType, RiderDocument, TripStatus, VehicleType } from "@/lib/types";
 
 export type RiderLang = "en" | "bn";
 
@@ -92,6 +92,10 @@ const DOC_HINT_BN: Record<DocumentType, string> = {
   registration: "গাড়ির রেজিস্ট্রেশন সনদ (ব্লু বুক / স্মার্ট কার্ড)",
   photo: "চশমা ছাড়া স্পষ্ট মুখের ছবি বা সেলফি",
   vehicle_photo: "নম্বর প্লেট স্পষ্ট দেখা যায় এমন পুরো গাড়ির ছবি",
+  nid: "স্পষ্ট জাতীয় পরিচয়পত্র (সামনে ও পেছনের উভয় পাশ)",
+  tax_token: "হালনাগাদ BRTA ট্যাক্স টোকেন (মেয়াদের তারিখসহ)",
+  fitness_certificate: "হালনাগাদ BRTA ফিটনেস সনদ (গাড়ি ও সিএনজির জন্য)",
+  enlistment_certificate: "BRTA রাইডশেয়ারিং এনলিস্টমেন্ট সনদপত্র",
 };
 
 const DOC_LABEL_BN: Record<DocumentType, string> = {
@@ -100,6 +104,10 @@ const DOC_LABEL_BN: Record<DocumentType, string> = {
   registration: "গাড়ির রেজিস্ট্রেশন",
   photo: "স্পষ্ট মুখের ছবি / সেলফি",
   vehicle_photo: "গাড়ির ছবি",
+  nid: "জাতীয় পরিচয়পত্র (NID)",
+  tax_token: "ট্যাক্স টোকেন",
+  fitness_certificate: "ফিটনেস সনদ",
+  enlistment_certificate: "BRTA এনলিস্টমেন্ট সনদ",
 };
 
 export function riderVehicleLabel(type: VehicleType, lang: RiderLang): string {
@@ -122,6 +130,29 @@ export function riderDocHint(docType: DocumentType, lang: RiderLang, fallbackEn:
 
 export function riderDocLabel(docType: DocumentType, labelEn: string, lang: RiderLang): string {
   return lang === "bn" ? DOC_LABEL_BN[docType] ?? labelEn : labelEn;
+}
+
+export function riderDocExpiryLabel(
+  status: DocumentExpiryStatus | null | undefined,
+  daysLeft: number | null | undefined,
+  lang: RiderLang,
+): string | null {
+  if (!status) return null;
+  if (status === "expired") {
+    const overdue = daysLeft != null ? Math.abs(daysLeft) : null;
+    if (lang === "bn") {
+      return overdue ? `মেয়াদ শেষ (${overdue} দিন আগে)` : "মেয়াদোত্তীর্ণ";
+    }
+    return overdue ? `Expired (${overdue}d ago)` : "Expired";
+  }
+  if (status === "expiring_soon") {
+    if (daysLeft === 0) return lang === "bn" ? "আজ মেয়াদ শেষ" : "Expires today";
+    if (lang === "bn") {
+      return daysLeft != null ? `${daysLeft} দিনে মেয়াদ শেষ` : "শীঘ্রই মেয়াদ শেষ";
+    }
+    return daysLeft != null ? `Expiring in ${daysLeft}d` : "Expiring soon";
+  }
+  return lang === "bn" ? "মেয়াদ বৈধ" : "Valid";
 }
 
 export function riderMinutes(value: number | null | undefined, lang: RiderLang): string {
@@ -193,7 +224,13 @@ const ERROR_PATTERNS: [RegExp, string][] = [
   [/could not open the file/i, "ফাইলটি খোলা যায়নি"],
   [/message not sent/i, "মেসেজ পাঠানো যায়নি"],
   [/network error|failed to fetch/i, "নেটওয়ার্ক ত্রুটি, আবার চেষ্টা করুন"],
+  [/you appear to be offline/i, "আপনি অফলাইনে আছেন। মোবাইল ডাটা চালু করে আবার চেষ্টা করুন।"],
+  [/timed out|aborted/i, "সংযোগে সময় বেশি লাগছে, আবার চেষ্টা করুন।"],
   [/suspended/i, "আপনার অ্যাকাউন্ট স্থগিত রয়েছে"],
+  [/valid bangladesh mobile|valid phone number/i, "সঠিক বাংলাদেশি মোবাইল নম্বর দিন (+88013–019, যেমন +8801712345678)"],
+  [/valid brta driving licence/i, "সঠিক BRTA ড্রাইভিং লাইসেন্স নম্বর দিন (যেমন DK-0451278C00012 বা DK-0451278)"],
+  [/valid expiry date/i, "সঠিক মেয়াদোত্তীর্ণ হওয়ার তারিখ দিন (YYYY-MM-DD)"],
+  [/already have a queued|current trip before starting this queued/i, "বর্তমান ট্রিপ শেষ করার পর পরবর্তী ট্রিপ শুরু হবে"],
 ];
 
 export function translateRiderError(message: string, lang: RiderLang): string {

@@ -48,6 +48,7 @@ class Rider(Base):
     current_lat: Mapped[float | None] = mapped_column(Float)
     current_lng: Mapped[float | None] = mapped_column(Float)
     last_seen: Mapped[datetime | None] = mapped_column(DateTime)
+    accepts_chained_offers: Mapped[bool | None] = mapped_column(Boolean)
 
     profile: Mapped[Profile] = relationship(back_populates="rider")
     vehicles: Mapped[list["Vehicle"]] = relationship(back_populates="rider")
@@ -113,6 +114,7 @@ class Trip(Base):
     pickup_lat: Mapped[float] = mapped_column(Float)
     pickup_lng: Mapped[float] = mapped_column(Float)
     pickup_address: Mapped[str] = mapped_column(String(160), default="")
+    pickup_landmark: Mapped[str | None] = mapped_column(String(160))
     drop_lat: Mapped[float] = mapped_column(Float)
     drop_lng: Mapped[float] = mapped_column(Float)
     drop_address: Mapped[str] = mapped_column(String(160), default="")
@@ -135,10 +137,15 @@ class Trip(Base):
     fee_settled_by: Mapped[str | None] = mapped_column(String(36))  # the later ride carrying this fee
     # On a later ride: earlier fees (positive) or credits (negative) added to what the passenger pays.
     fee_adjustment: Mapped[float | None] = mapped_column(Float)
+    # Itemized Dhaka bridge/flyover toll paid by the rider and reimbursed 100% in cash.
+    toll_fee: Mapped[float | None] = mapped_column(Float)
+    toll_note: Mapped[str | None] = mapped_column(String(120))
 
     # Matching state: the rider currently being offered this trip.
     offered_rider_id: Mapped[str | None] = mapped_column(ForeignKey("riders.id"))
     offered_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # Chained ride queued right after an ongoing trip (None once activated/standalone).
+    queued_after_trip_id: Mapped[str | None] = mapped_column(String(36), index=True)
 
     # Route geometry as JSON [[lat, lng], ...]; approach is rider -> pickup.
     route_json: Mapped[str] = mapped_column(Text, default="[]")
@@ -417,6 +424,7 @@ class Payment(Base):
     commission_pct: Mapped[float] = mapped_column(Float)
     commission: Mapped[float] = mapped_column(Float)
     rider_earning: Mapped[float] = mapped_column(Float)
+    toll_fee: Mapped[float | None] = mapped_column(Float)
     status: Mapped[str] = mapped_column(String(10), default="pending")  # pending, collected, disputed, waived
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     collected_at: Mapped[datetime | None] = mapped_column(DateTime)
@@ -443,6 +451,8 @@ class Settlement(Base):
 
 
 DOCUMENT_TYPES = ("license", "insurance", "registration", "photo")
+COMPLIANCE_DOCUMENT_TYPES = ("nid", "tax_token", "fitness_certificate", "enlistment_certificate")
+ALL_DOCUMENT_TYPES = DOCUMENT_TYPES + COMPLIANCE_DOCUMENT_TYPES
 
 
 class RiderDocument(Base):
@@ -450,7 +460,7 @@ class RiderDocument(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     rider_id: Mapped[str] = mapped_column(ForeignKey("riders.id"), index=True)
-    doc_type: Mapped[str] = mapped_column(String(20))  # license, registration, photo
+    doc_type: Mapped[str] = mapped_column(String(32))  # core & Bangladesh compliance doc types
     stored_name: Mapped[str] = mapped_column(String(80))
     original_name: Mapped[str] = mapped_column(String(200))
     content_type: Mapped[str] = mapped_column(String(60))
@@ -458,6 +468,7 @@ class RiderDocument(Base):
     status: Mapped[str] = mapped_column(String(10), default="pending")  # pending, approved, rejected
     review_note: Mapped[str | None] = mapped_column(String(300))
     reviewed_by: Mapped[str | None] = mapped_column(ForeignKey("profiles.id"))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime)
     uploaded_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime)
     # Set for documents that belong to a vehicle change request rather than the rider's own verification.
@@ -485,3 +496,13 @@ class VehicleChange(Base):
     reviewed_by: Mapped[str | None] = mapped_column(ForeignKey("profiles.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class IdempotencyRecord(Base):
+    """Stores serialized TripOut responses for Idempotency-Key retries across flaky mobile networks."""
+
+    __tablename__ = "idempotency_records"
+
+    scope_key: Mapped[str] = mapped_column(String(240), primary_key=True)
+    response_json: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

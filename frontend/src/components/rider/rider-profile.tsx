@@ -19,11 +19,13 @@ import {
   History,
   IdCard,
   KeyRound,
+  Layers,
   LogOut,
   Mail,
   Phone,
   RefreshCw,
   ShieldCheck,
+  Sun,
 } from "lucide-react";
 import { ChangePasswordForm } from "@/components/change-password-form";
 import { RatingText, Stat, VehicleIcon, VehicleTag } from "@/components/ride-bits";
@@ -32,11 +34,14 @@ import { DocumentsScreen } from "@/components/rider/documents-screen";
 import { EarningsScreen } from "@/components/rider/earnings-screen";
 import { EditPersonalDetailsScreen } from "@/components/rider/edit-personal-details-screen";
 import { RiderLanguageToggle } from "@/components/rider/language-toggle";
+import { RiderThemeToggle } from "@/components/rider/theme-toggle";
 import { TripHistory } from "@/components/trip-history";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
+import { toast } from "sonner";
 import { api, fetcher } from "@/lib/api";
 import { formatPercent, formatTaka, VEHICLE_COLOR } from "@/lib/format";
 import { useNotificationPermission } from "@/lib/notifications";
@@ -133,6 +138,7 @@ export function RiderProfile({ onClose, initialSection }: { onClose: () => void;
   const { lang, isBn, tx } = useRiderLang();
   const [closing, setClosing] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [chainingBusy, setChainingBusy] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
   const [activeSubscreen, setActiveSubscreen] = useState<"edit-personal" | "change-vehicle" | "documents" | "earnings" | null>(
     initialSection === "documents" ? "documents" : initialSection === "earnings" ? "earnings" : null,
@@ -466,6 +472,50 @@ export function RiderProfile({ onClose, initialSection }: { onClose: () => void;
                       </div>
                     </div>
                     <RiderLanguageToggle />
+                  </div>
+                  <div className="flex items-center justify-between gap-3 px-4 py-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <Sun className="size-4 shrink-0 text-muted-foreground" />
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium">{tx("Sunlight High-Contrast", "রোদে স্পষ্ট ডে-লাইট মোড")}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {tx("Bright outdoor screen & street map", "বাইরের রোদে স্পষ্ট স্ক্রিন ও ম্যাপ")}
+                        </div>
+                      </div>
+                    </div>
+                    <RiderThemeToggle variant="pill" />
+                  </div>
+                  <div className="flex items-center justify-between gap-3 px-4 py-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <Layers className="size-4 shrink-0 text-muted-foreground" />
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium">{tx("Back-to-back offers", "ধারাবাহিক ট্রিপ অফার")}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {tx("Receive next ride requests near drop-off", "ড্রপ-অফের কাছে পরবর্তী রাইড অফার পান")}
+                        </div>
+                      </div>
+                    </div>
+                    <Switch
+                      checked={me.accepts_chained_offers ?? true}
+                      disabled={chainingBusy}
+                      aria-label={tx("Back-to-back offers", "ধারাবাহিক ট্রিপ অফার")}
+                      onCheckedChange={async (enabled) => {
+                        setChainingBusy(true);
+                        try {
+                          const updated = await api<RiderMe>("/api/rider/chaining", { json: { enabled } });
+                          await refreshMe(updated, { revalidate: false });
+                          toast.success(
+                            enabled
+                              ? tx("Back-to-back offers turned on", "ধারাবাহিক ট্রিপ অফার চালু হয়েছে")
+                              : tx("Back-to-back offers turned off", "ধারাবাহিক ট্রিপ অফার বন্ধ করা হয়েছে"),
+                          );
+                        } catch {
+                          toast.error(tx("Could not update chaining preference", "পছন্দ হালনাগাদ করা যায়নি"));
+                        } finally {
+                          setChainingBusy(false);
+                        }
+                      }}
+                    />
                   </div>
                   <NotificationRow />
                   <button

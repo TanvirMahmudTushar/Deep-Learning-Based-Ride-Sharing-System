@@ -10,6 +10,8 @@ from app.db import utcnow
 from app.geo import Point, haversine_km
 from app.models import Profile, Rider, Trip, Vehicle
 from app.security import account_is_suspended
+from app.services.predictors import eta_predictor
+from app.services.routing import DETOUR_FACTOR
 
 
 def online_rider_clauses(now: datetime | None = None):
@@ -111,3 +113,131 @@ def is_rider_eligible(
     if not any(v.retired_at is None and v.verified and v.vehicle_type == vehicle_type for v in rider.vehicles):
         return False
     return distance_to(rider, pickup) <= radius_km
+
+
+def _has_matching_verified_vehicle(rider: Rider, vehicle_type: str) -> bool:
+    return any(v.retired_at is None and v.verified and v.vehicle_type == vehicle_type for v in rider.vehicles)
+
+
+def chaining_context_for(
+    db: Session,
+    rider: Rider,
+    now: datetime | None = None,
+    raining: bool = False,
+    exclude_offer_trip_id: str | None = None,
+) -> tuple[Trip, Point, float] | None:
+    """Return (ongoing_trip, drop_origin, remaining_eta_min) if *rider* can take a chained offer."""
+    if not is_rider_truly_online(rider, now) or rider.is_simulated:
+        return None
+    if rider.accepts_chained_offers is False:
+        return None
+    if rider.current_lat is None or rider.current_lng is None:
+        return None
+    if db.scalar(select(Trip.id).where(Trip.rider_id == rider.id, Trip.status == "accepted")) is not None:
+        return None
+    offer_q = select(Trip.id).where(Trip.status == "requested", Trip.offered_rider_id == rider.id)
+    if exclude_offer_trip_id is not None:
+        offer_q = offer_q.where(Trip.id != exclude_offer_trip_id)
+    if db.scalar(offer_q) is not None:
+        return None
+    ongoing = db.scalar(
+        select(Trip).where(
+            Trip.rider_id == rider.id,
+            Trip.status == "ongoing",
+            Trip.queued_after_trip_id.is_(None),
+        )
+    )
+    if ongoing is None or ongoing.auto_drive:
+        return None
+    rem_km = haversine_km((rider.current_lat, rider.current_lng), (ongoing.drop_lat, ongoing.drop_lng))
+    rem_m = rem_km * 1000.0
+    rem_eta = eta_predictor.predict_eta(rem_km * DETOUR_FACTOR, ongoing.vehicle_type_requested, now or utcnow(), raining=raining)
+    if rem_m > settings.chained_offer_distance_m and rem_eta > settings.chained_offer_eta_min:
+        return None
+    return ongoing, (ongoing.drop_lat, ongoing.drop_lng), rem_eta
+
+
+def chainable_riders_near(
+    db: Session,
+    p: Point,
+    vehicle_type: str,
+    radius_km: float,
+    exclude: set[str] | None = None,
+    now: datetime | None = None,
+    raining: bool = False,
+) -> list[tuple[Rider, Point, float]]:
+    """Ongoing riders near drop-off with chaining enabled whose drop-off sits within *radius_km* of *p*."""
+    now = now or utcnow()
+    riders = db.scalars(
+        select(Rider)
+        .join(Profile, Profile.id == Rider.profile_id)
+        .join(Vehicle, Vehicle.rider_id == Rider.id)
+        .where(
+            *online_rider_clauses(now),
+            Rider.is_simulated.is_(False),
+            or_(Rider.accepts_chained_offers.is_(None), Rider.accepts_chained_offers.is_(True)),
+            Rider.current_lat.is_not(None),
+            Rider.current_lng.is_not(None),
+            Vehicle.vehicle_type == vehicle_type,
+            Vehicle.verified.is_(True),
+            Vehicle.retired_at.is_(None),
+        )
+        .options(selectinload(Rider.vehicles), selectinload(Rider.profile))
+    ).unique()
+    excluded = exclude or set()
+    out: list[tuple[Rider, Point, float]] = []
+    for r in riders:
+        if r.id in excluded:
+            continue
+        ctx = chaining_context_for(db, r, now=now, raining=raining)
+        if ctx is None:
+            continue
+        _, drop_origin, rem_eta = ctx
+        if haversine_km(drop_origin, p) <= radius_km:
+            out.append((r, drop_origin, rem_eta))
+    return out
+
+
+def matchable_rider_eligibility(
+    db: Session,
+    rider: Rider | None,
+    pickup: Point,
+    vehicle_type: str,
+    radius_km: float,
+    current_trip_id: str | None = None,
+    now: datetime | None = None,
+    raining: bool = False,
+) -> tuple[bool, Point | None, float]:
+    """Return (eligible, proximity_origin, extra_eta_min) for idle or near-dropoff chaining riders."""
+    if rider is None:
+        return False, None, 0.0
+    now = now or utcnow()
+    has_other_offer = (
+        db.scalar(
+            select(Trip.id).where(
+                Trip.status == "requested",
+                Trip.offered_rider_id == rider.id,
+                *([Trip.id != current_trip_id] if current_trip_id else []),
+            )
+        )
+        is not None
+    )
+    if has_other_offer:
+        return False, None, 0.0
+    has_active = (
+        db.scalar(
+            select(Trip.id).where(Trip.rider_id == rider.id, Trip.status.in_(("accepted", "ongoing")))
+        )
+        is not None
+    )
+    if has_active:
+        ctx = chaining_context_for(db, rider, now=now, raining=raining, exclude_offer_trip_id=current_trip_id)
+        if ctx is None or not _has_matching_verified_vehicle(rider, vehicle_type):
+            return False, None, 0.0
+        _, drop_origin, rem_eta = ctx
+        if haversine_km(drop_origin, pickup) > radius_km:
+            return False, None, 0.0
+        return True, drop_origin, rem_eta
+    if is_rider_eligible(rider, pickup, vehicle_type, radius_km, now=now):
+        return True, (rider.current_lat, rider.current_lng), 0.0
+    return False, None, 0.0

@@ -80,6 +80,7 @@ def create(body: TripCreate, db: DB, user: Passenger):
         body.vehicle_type,
         body.pickup_address,
         body.drop_address,
+        body.pickup_landmark,
     )
     db.commit()
     return trip_out(db, trip)

@@ -8,6 +8,7 @@ import { LottieSvg } from "lottie-react";
 import { Bell, BellOff, BellRing, KeyRound, LogOut } from "lucide-react";
 import { RiderLanguageToggle } from "@/components/rider/language-toggle";
 import { OPEN_PROFILE_EVENT, RiderProfile } from "@/components/rider/rider-profile";
+import { RiderThemeToggle } from "@/components/rider/theme-toggle";
 import { ChangePasswordForm } from "@/components/change-password-form";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -27,6 +28,7 @@ import logoAnimation from "@/assets/cholo-logo.json";
 import { fetcher } from "@/lib/api";
 import { useNotificationPermission } from "@/lib/notifications";
 import { useRiderFontScope, useRiderLang } from "@/lib/rider-i18n";
+import { useRiderThemeScope } from "@/lib/rider-theme";
 import { useAuthFileUrl } from "@/lib/server";
 import type { RiderMe } from "@/lib/types";
 import { useRealtime } from "@/lib/realtime";
@@ -67,11 +69,11 @@ export function Wordmark({ className }: { className?: string }) {
   );
 }
 
-export function Brand() {
+export function Brand({ compactOnMobile = false }: { compactOnMobile?: boolean }) {
   return (
-    <Link href="/" className="flex items-center gap-2">
-      <Logo className="h-9 w-16" />
-      <Wordmark className="text-2xl" />
+    <Link href="/" className="flex shrink-0 items-center gap-1 sm:gap-2">
+      <Logo className={compactOnMobile ? "h-6 w-10 sm:h-9 sm:w-16" : "h-9 w-16"} />
+      <Wordmark className={compactOnMobile ? "text-lg sm:text-2xl" : "text-2xl"} />
     </Link>
   );
 }
@@ -136,6 +138,7 @@ function RiderProfileButton({ profile }: { profile: Profile }) {
   const [section, setSection] = useState<string | undefined>();
   const { tx } = useRiderLang();
   useRiderFontScope(true);
+  useRiderThemeScope(true);
   const { data: riderMe } = useSWR<RiderMe>("/api/rider/me", fetcher);
   const avatarUrl = useAuthFileUrl(riderMe?.avatar_url ?? profile.avatar_url);
   useEffect(() => {
@@ -148,17 +151,18 @@ function RiderProfileButton({ profile }: { profile: Profile }) {
   }, []);
   return (
     <>
+      <RiderThemeToggle />
       <RiderLanguageToggle />
       <Button
         variant="ghost"
-        className="h-9 gap-2 px-2"
+        className="h-8 gap-2 px-0.5 sm:h-9 sm:px-2"
         aria-label={tx("Open profile", "প্রোফাইল খুলুন")}
         onClick={() => {
           setSection(undefined);
           setOpen(true);
         }}
       >
-        <Avatar className="size-8">
+        <Avatar className="size-7 sm:size-8">
           {avatarUrl && <AvatarImage src={avatarUrl} alt={profile.full_name} />}
           <AvatarFallback className="text-xs">{initials(profile.full_name)}</AvatarFallback>
         </Avatar>
@@ -170,26 +174,59 @@ function RiderProfileButton({ profile }: { profile: Profile }) {
 }
 
 function LiveIndicator({ isRider }: { isRider?: boolean }) {
-  const { connected } = useRealtime();
+  const { status } = useRealtime();
   const { isBn } = useRiderLang();
   const bn = !!isRider && isBn;
+
+  const text =
+    status === "live"
+      ? bn
+        ? "লাইভ"
+        : "Live"
+      : status === "offline"
+        ? bn
+          ? "অফলাইন"
+          : "Offline"
+        : bn
+          ? "পুনঃসংযোগ"
+          : "Reconnecting";
+
+  const tooltipText =
+    status === "live"
+      ? bn
+        ? "রিয়েল-টাইম আপডেট চালু আছে"
+        : "Real-time updates are on"
+      : status === "offline"
+        ? bn
+          ? "ইন্টারনেট সংযোগ বিচ্ছিন্ন; পুনরায় যুক্ত হলেই সিঙ্ক হবে"
+          : "No internet connection; will sync automatically once back online"
+        : bn
+          ? "লাইভ সংযোগ পুনঃস্থাপন হচ্ছে; প্রতি কয়েক সেকেন্ডে রিফ্রেশ হচ্ছে"
+          : "Reconnecting live socket; refreshing every few seconds";
+
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <span className="hidden items-center gap-1.5 text-xs text-muted-foreground sm:inline-flex" role="status">
-          <span className={cn("size-2 rounded-full", connected ? "bg-emerald-400" : "animate-pulse bg-amber-400")} />
-          {connected ? (bn ? "লাইভ" : "Live") : bn ? "পুনঃসংযোগ হচ্ছে" : "Reconnecting"}
+        <span
+          data-testid="live-connection-indicator"
+          data-status={status}
+          className={cn(
+            isRider
+              ? "inline-flex shrink-0 items-center gap-1 rounded-full border border-border/70 bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground sm:gap-1.5 sm:px-2 sm:text-xs"
+              : "hidden items-center gap-1.5 text-xs text-muted-foreground sm:inline-flex",
+          )}
+          role="status"
+        >
+          <span
+            className={cn(
+              "size-1.5 shrink-0 rounded-full sm:size-2",
+              status === "live" ? "bg-emerald-400" : status === "offline" ? "bg-red-500" : "animate-pulse bg-amber-400",
+            )}
+          />
+          <span className="max-w-[78px] truncate sm:max-w-none">{text}</span>
         </span>
       </TooltipTrigger>
-      <TooltipContent>
-        {connected
-          ? bn
-            ? "রিয়েল-টাইম আপডেট চালু আছে"
-            : "Real-time updates are on"
-          : bn
-            ? "লাইভ সংযোগ বিচ্ছিন্ন; প্রতি কয়েক সেকেন্ডে রিফ্রেশ হচ্ছে"
-            : "Live connection lost; refreshing every few seconds"}
-      </TooltipContent>
+      <TooltipContent>{tooltipText}</TooltipContent>
     </Tooltip>
   );
 }
@@ -215,8 +252,8 @@ function NotificationButton({ isRider }: { isRider?: boolean }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label={label} onClick={permission === "default" ? request : undefined}>
-          <Icon className={cn(permission === "default" && "text-amber-300")} />
+        <Button variant="ghost" size="icon" className="size-7 sm:size-9" aria-label={label} onClick={permission === "default" ? request : undefined}>
+          <Icon className={cn("size-4", permission === "default" && "text-amber-300")} />
         </Button>
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
@@ -288,11 +325,11 @@ export function PortalShell({
   const isRiderPortal = role === "rider" && profile.role === "rider";
   return (
     <div className="flex h-dvh flex-col">
-      <header className="flex h-14 shrink-0 items-center gap-2 border-b bg-background/80 px-3 sm:gap-3 sm:px-4 backdrop-blur print:hidden">
-        <Brand />
+      <header className="flex h-14 shrink-0 items-center gap-1.5 border-b bg-background/80 px-2.5 sm:gap-3 sm:px-4 backdrop-blur print:hidden">
+        <Brand compactOnMobile={isRiderPortal} />
         <RiderPortalBadge role={role} active={isRiderPortal} />
         {nav && <PortalNav items={nav} />}
-        <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
+        <div className="ml-auto flex items-center gap-1 sm:gap-2">
           {actions}
           {(role !== "support" || profile.approval_status === "approved") && (
             <>
