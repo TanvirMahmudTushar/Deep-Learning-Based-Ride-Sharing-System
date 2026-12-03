@@ -228,6 +228,7 @@ const ERROR_PATTERNS: [RegExp, string][] = [
   [/valid bangladesh mobile|valid phone number/i, "সঠিক বাংলাদেশি মোবাইল নম্বর দিন (+88013–019, যেমন +8801712345678)"],
   [/valid brta driving licence/i, "সঠিক BRTA ড্রাইভিং লাইসেন্স নম্বর দিন (যেমন DK-0451278C00012 বা DK-0451278)"],
   [/valid expiry date/i, "সঠিক মেয়াদোত্তীর্ণ হওয়ার তারিখ দিন (YYYY-MM-DD)"],
+  [/already have a queued|current trip before starting this queued/i, "বর্তমান ট্রিপ শেষ করার পর পরবর্তী ট্রিপ শুরু হবে"],
 ];
 
 export function translateRiderError(message: string, lang: RiderLang): string {

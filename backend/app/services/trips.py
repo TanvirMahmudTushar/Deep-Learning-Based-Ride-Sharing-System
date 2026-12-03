@@ -18,7 +18,7 @@ from app.models import ACTIVE_TRIP_STATUSES, Profile, Rider, Trip, TripLocation
 from app.realtime import ADMINS, emit
 from app.services import alerts, cancel_fees, matching, payments, pricing
 from app.services.predictors import eta_predictor
-from app.services.routing import get_route
+from app.services.routing import DETOUR_FACTOR, get_route
 from app.services.weather import is_raining
 from app.services.zones import describe_point, nearest_zone
 
@@ -57,7 +57,25 @@ def active_trip_for_user(db: Session, user_id: str) -> Trip | None:
 
 def active_trip_for_rider(db: Session, rider_id: str) -> Trip | None:
     return db.scalar(
-        select(Trip).where(Trip.rider_id == rider_id, Trip.status.in_(("accepted", "ongoing"))).order_by(Trip.requested_at.desc())
+        select(Trip)
+        .where(
+            Trip.rider_id == rider_id,
+            Trip.status.in_(("accepted", "ongoing")),
+            Trip.queued_after_trip_id.is_(None),
+        )
+        .order_by(Trip.requested_at.desc())
+    )
+
+
+def queued_trip_for_rider(db: Session, rider_id: str) -> Trip | None:
+    return db.scalar(
+        select(Trip)
+        .where(
+            Trip.rider_id == rider_id,
+            Trip.status == "accepted",
+            Trip.queued_after_trip_id.is_not(None),
+        )
+        .order_by(Trip.accepted_at.desc())
     )
 
 
@@ -151,13 +169,21 @@ def accept(db: Session, trip: Trip, rider: Rider) -> Trip:
         raise TripError(409, "This trip is no longer offered to you")
     if not rider.vehicle or rider.vehicle.vehicle_type != trip.vehicle_type_requested:
         raise TripError(409, "This trip does not match your vehicle type")
+    current = active_trip_for_rider(db, rider.id)
+    if current is not None:
+        if current.status != "ongoing":
+            raise TripError(409, "Finish your current trip before accepting another")
+        if queued_trip_for_rider(db, rider.id) is not None:
+            raise TripError(409, "You already have a queued next trip")
     now = utcnow()
+    raining = is_raining(db)
     trip.status = "accepted"
     trip.rider_id = rider.id
     trip.vehicle_id = rider.vehicle.id if rider.vehicle else None
     trip.accepted_at = now
     trip.offered_rider_id = None
     trip.sim_progress_km = 0.0
+    trip.queued_after_trip_id = current.id if current is not None else None
     matching.set_offer_status(db, trip, rider.id, "accepted")
 
     rider_point = (
@@ -165,13 +191,28 @@ def accept(db: Session, trip: Trip, rider: Rider) -> Trip:
         if rider.current_lat is not None and rider.current_lng is not None
         else (trip.pickup_lat, trip.pickup_lng)
     )
-    approach = get_route(rider_point, (trip.pickup_lat, trip.pickup_lng))
+    if current is not None:
+        approach_origin = (current.drop_lat, current.drop_lng)
+        rem_km = haversine_km(rider_point, approach_origin) * DETOUR_FACTOR
+        rem_eta = eta_predictor.predict_eta(rem_km, current.vehicle_type_requested, now, raining=raining)
+    else:
+        approach_origin = rider_point
+        rem_eta = 0.0
+    approach = get_route(approach_origin, (trip.pickup_lat, trip.pickup_lng))
     trip.approach = approach.points
-    trip.pickup_eta_min = eta_predictor.predict_eta(approach.distance_km, trip.vehicle_type_requested, now, raining=is_raining(db))
+    trip.pickup_eta_min = round(
+        rem_eta + eta_predictor.predict_eta(approach.distance_km, trip.vehicle_type_requested, now, raining=raining),
+        1,
+    )
     db.flush()
     db.refresh(trip, ["rider"])
     vehicle = f"{rider.vehicle.model} · {rider.vehicle.plate_no}" if rider.vehicle else "your rider"
-    _trip_event(db, trip, notify_passenger=("Rider on the way", f"{rider.profile.full_name}, {vehicle}. Pickup in about {round(trip.pickup_eta_min)} min."))
+    notify_msg = (
+        ("Rider finishing nearby drop-off", f"{rider.profile.full_name}, {vehicle}. Dropping off a nearby passenger first (~{round(trip.pickup_eta_min)} min total).")
+        if current is not None
+        else ("Rider on the way", f"{rider.profile.full_name}, {vehicle}. Pickup in about {round(trip.pickup_eta_min)} min.")
+    )
+    _trip_event(db, trip, notify_passenger=notify_msg)
     return trip
 
 
@@ -196,6 +237,8 @@ def _require_proximity(rider: Rider | None, target: Point, max_m: float, action_
 def arrived(db: Session, trip: Trip, rider: Rider | None = None) -> Trip:
     if trip.status != "accepted":
         raise TripError(409, "Only an accepted trip can be marked as arrived")
+    if trip.queued_after_trip_id is not None:
+        raise TripError(409, "Finish your current trip before starting this queued trip")
     if rider and trip.rider_id != rider.id:
         raise TripError(403, "You are not assigned to this trip")
     if trip.arrived_at is None:
@@ -211,6 +254,8 @@ def arrived(db: Session, trip: Trip, rider: Rider | None = None) -> Trip:
 def start(db: Session, trip: Trip) -> Trip:
     if trip.status != "accepted":
         raise TripError(409, "Only an accepted trip can be started")
+    if trip.queued_after_trip_id is not None:
+        raise TripError(409, "Finish your current trip before starting this queued trip")
     if not is_simulated(trip):
         _require_proximity(trip.rider, (trip.pickup_lat, trip.pickup_lng), settings.arrival_radius_m, "starting the trip")
     trip.status = "ongoing"
@@ -246,6 +291,51 @@ def complete(db: Session, trip: Trip) -> Trip:
     if trip.rider and trip.rider.is_simulated:
         payments.mark_collected(payment)  # simulated riders "collect" instantly
     _trip_event(db, trip, notify_passenger=("You have arrived", f"Please pay ৳{payment.amount:.0f} in cash to your rider."))
+
+    queued = (
+        db.scalar(
+            select(Trip).where(
+                Trip.rider_id == trip.rider_id,
+                Trip.status == "accepted",
+                Trip.queued_after_trip_id == trip.id,
+            )
+        )
+        if trip.rider_id
+        else None
+    )
+    if queued is not None:
+        queued.queued_after_trip_id = None
+        origin = (
+            (trip.rider.current_lat, trip.rider.current_lng)
+            if trip.rider and trip.rider.current_lat is not None and trip.rider.current_lng is not None
+            else (trip.drop_lat, trip.drop_lng)
+        )
+        approach = get_route(origin, (queued.pickup_lat, queued.pickup_lng))
+        queued.approach = approach.points
+        queued.pickup_eta_min = eta_predictor.predict_eta(
+            approach.distance_km,
+            queued.vehicle_type_requested,
+            now,
+            raining=is_raining(db),
+        )
+        db.flush()
+        emit(
+            db,
+            queued.user_id,
+            "trip.updated",
+            notify=("Rider on the way", f"Drop-off complete. Pickup in about {round(queued.pickup_eta_min)} min."),
+            trip_id=queued.id,
+            status=queued.status,
+        )
+        if queued.rider:
+            emit(
+                db,
+                queued.rider.profile_id,
+                "trip.updated",
+                notify=("Next trip active", f"Pick up {queued.pickup_address}."),
+                trip_id=queued.id,
+                status=queued.status,
+            )
     return trip
 
 
@@ -276,6 +366,7 @@ def cancel(
         trip.offered_rider_id = None
         trip.offered_at = None
         trip.pickup_eta_min = None
+        trip.queued_after_trip_id = None
         trip.sim_progress_km = 0.0
         trip.auto_drive = False
         trip.approach = []
@@ -302,6 +393,7 @@ def cancel(
     trip.cancel_reason = reason
     trip.offered_rider_id = None
     trip.offered_at = None
+    trip.queued_after_trip_id = None
     trip.completed_at = utcnow()
     db.flush()
 

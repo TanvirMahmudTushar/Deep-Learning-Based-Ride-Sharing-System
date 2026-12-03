@@ -180,6 +180,7 @@ export interface Trip {
   live_eta_min?: number | null;
   navigation_mode?: "two_wheeler" | "driving";
   route_warnings?: RouteWarning[];
+  queued_after_trip_id?: string | null;
 }
 
 export interface RiderMe {
@@ -205,6 +206,8 @@ export interface RiderMe {
   commission_due: number;
   avatar_url?: string | null;
   live_eta_min?: number | null;
+  accepts_chained_offers?: boolean;
+  queued_trip?: Trip | null;
 }
 
 export interface Offer {
@@ -215,6 +218,7 @@ export interface Offer {
   pickup_landmark?: string | null;
   estimated_earning?: number | null;
   commission_pct?: number | null;
+  is_chained?: boolean;
 }
 
 export interface AdminSupportAgent {

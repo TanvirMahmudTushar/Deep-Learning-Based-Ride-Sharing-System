@@ -13,7 +13,7 @@ import { AvailabilityToggle } from "@/components/rider/availability-toggle";
 import { DemandHintsCard, demandCircleColor } from "@/components/rider/demand-hints-card";
 import { OPEN_PROFILE_EVENT } from "@/components/rider/rider-profile";
 import { RatePassengerCard } from "@/components/rider/rate-passenger-card";
-import { ActiveTripCard, CollectCard, OfferCard, run } from "@/components/rider/trip-cards";
+import { ActiveTripCard, ChainedOfferBanner, CollectCard, OfferCard, QueuedTripBanner, run } from "@/components/rider/trip-cards";
 import { Stat, VehicleIcon, VehicleTag } from "@/components/ride-bits";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -103,9 +103,12 @@ function RiderPortal() {
   const { data: health } = useServerHealth();
   const { data: me, mutate: refreshMe } = useSWR<RiderMe>("/api/rider/me", fetcher, { refreshInterval: interval });
   const { data: active, mutate: refreshActive } = useSWR<Trip | null>("/api/rider/active", fetcher, { refreshInterval: interval });
-  const { data: offer, mutate: refreshOffer } = useSWR<Offer | null>(me?.is_online && !active ? "/api/rider/offer" : null, fetcher, {
-    refreshInterval: interval,
-  });
+  const canPollChained = !!active && active.status === "ongoing" && !me?.queued_trip && me?.accepts_chained_offers !== false;
+  const { data: offer, mutate: refreshOffer } = useSWR<Offer | null>(
+    me?.is_online && (!active || canPollChained) ? "/api/rider/offer" : null,
+    fetcher,
+    { refreshInterval: interval },
+  );
   const { data: toCollect, mutate: refreshCollect } = useSWR<Trip | null>("/api/rider/pending-payment", fetcher);
 
   const [ratePromptTrip, setRatePromptTrip] = useState<Trip | null>(null);
@@ -116,10 +119,10 @@ function RiderPortal() {
       lastOngoingRef.current = active;
       return;
     }
-    if (!active && lastOngoingRef.current) {
+    if (lastOngoingRef.current && (!active || active.id !== lastOngoingRef.current.id)) {
       const completed = lastOngoingRef.current;
       lastOngoingRef.current = null;
-      if (!completed.passenger_rated_stars) {
+      if (!active && !completed.passenger_rated_stars) {
         setRatePromptTrip(completed);
       }
     }
@@ -185,7 +188,7 @@ function RiderPortal() {
   const [seenOfferId, setSeenOfferId] = useState<string | undefined>();
   if (offerId !== seenOfferId) {
     setSeenOfferId(offerId);
-    if (offerId) setSheetOpen(false); // let the map + floating offer pill take focus
+    if (offerId && !active) setSheetOpen(false); // keep the active sheet open on chained offers so Complete Trip stays visible
   }
 
   const activeId = active?.id;
@@ -423,6 +426,12 @@ function RiderPortal() {
             <OfferCard key={offer.trip.id} offer={offer} me={me} onDone={refreshAll} className="pointer-events-auto" />
           </div>
         )}
+        {/* Compact near-dropoff chained offer banner sitting above the sheet (never covers Complete Trip) */}
+        {me && active?.status === "ongoing" && offer && (
+          <div className="pointer-events-none absolute inset-x-3 top-[72px] z-20 md:right-3 md:left-[calc(26.25rem+0.75rem)] md:max-w-md">
+            <ChainedOfferBanner key={offer.trip.id} offer={offer} onDone={refreshAll} className="pointer-events-auto" />
+          </div>
+        )}
 
         <BottomSheet
           expanded={sheetOpen}
@@ -520,6 +529,7 @@ function RiderPortal() {
                   <RatePassengerCard trip={ratePromptTrip} onDone={() => setRatePromptTrip(null)} />
                 )}
                 {active && <ActiveTripCard trip={active} position={position} canAutoDrive={!!health?.simulator} onChanged={refreshAll} />}
+                {me.queued_trip && <QueuedTripBanner trip={me.queued_trip} onChanged={refreshAll} />}
                 {!active && !offer && me.is_online && (
                   <div className="flex items-center gap-3 rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
                     <Loader2 className="size-4 shrink-0 animate-spin" />{" "}

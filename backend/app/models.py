@@ -48,6 +48,7 @@ class Rider(Base):
     current_lat: Mapped[float | None] = mapped_column(Float)
     current_lng: Mapped[float | None] = mapped_column(Float)
     last_seen: Mapped[datetime | None] = mapped_column(DateTime)
+    accepts_chained_offers: Mapped[bool | None] = mapped_column(Boolean)
 
     profile: Mapped[Profile] = relationship(back_populates="rider")
     vehicles: Mapped[list["Vehicle"]] = relationship(back_populates="rider")
@@ -143,6 +144,8 @@ class Trip(Base):
     # Matching state: the rider currently being offered this trip.
     offered_rider_id: Mapped[str | None] = mapped_column(ForeignKey("riders.id"))
     offered_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # Chained ride queued right after an ongoing trip (None once activated/standalone).
+    queued_after_trip_id: Mapped[str | None] = mapped_column(String(36), index=True)
 
     # Route geometry as JSON [[lat, lng], ...]; approach is rider -> pickup.
     route_json: Mapped[str] = mapped_column(Text, default="[]")

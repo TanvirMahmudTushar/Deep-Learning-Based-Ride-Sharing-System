@@ -394,6 +394,7 @@ class TripOut(BaseModel):
     # Vehicle-aware external navigation mode and Dhaka bike-restricted corridor warnings.
     navigation_mode: Literal["two_wheeler", "driving"] = "driving"
     route_warnings: list[RouteWarningOut] = Field(default_factory=list)
+    queued_after_trip_id: str | None = None
 
 
 def vehicle_out(v: Vehicle | None, *, rider_verified: bool = True) -> VehicleOut | None:
@@ -536,6 +537,7 @@ def trip_out(db: Session, trip: Trip, include_route: bool = True, for_rider: boo
         rider_late=not for_rider and cancel_fees.rider_is_late(trip),
         navigation_mode=routing.navigation_mode_for(trip.vehicle_type_requested),
         route_warnings=raw_warnings,
+        queued_after_trip_id=trip.queued_after_trip_id,
     )
 
 
@@ -628,6 +630,10 @@ class AutoDriveIn(BaseModel):
     enabled: bool
 
 
+class ChainingIn(BaseModel):
+    enabled: bool
+
+
 class OfferOut(BaseModel):
     trip: TripOut
     expires_at: UTCDateTime
@@ -636,6 +642,7 @@ class OfferOut(BaseModel):
     pickup_landmark: str | None = None
     estimated_earning: float | None = None
     commission_pct: float | None = None
+    is_chained: bool = False
 
 
 class RiderMe(BaseModel):
@@ -661,6 +668,8 @@ class RiderMe(BaseModel):
     commission_due: float
     avatar_url: str | None = None
     live_eta_min: float | None = None
+    accepts_chained_offers: bool = True
+    queued_trip: TripOut | None = None
 
 
 # --- admin ----------------------------------------------------------------------------------

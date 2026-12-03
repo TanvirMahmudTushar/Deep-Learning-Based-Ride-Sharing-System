@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
-import { AlertTriangle, Banknote, Check, Clock, CornerDownRight, ExternalLink, Loader2, MapPin, Navigation, Navigation2, Phone, ShieldAlert, Star, X } from "lucide-react";
+import { AlertTriangle, Banknote, Check, Clock, CornerDownRight, ExternalLink, Layers, Loader2, MapPin, Navigation, Navigation2, Phone, ShieldAlert, Star, X } from "lucide-react";
 import { TripStatusBadge, VehicleTag } from "@/components/ride-bits";
 import { RiderCancelDialog } from "@/components/rider/cancel-dialog";
 import { TripChat } from "@/components/trip-chat";
@@ -64,18 +64,8 @@ function initials(name: string) {
     .join("");
 }
 
-export function OfferCard({
-  offer,
-  me,
-  onDone,
-  className,
-}: {
-  offer: Offer;
-  me: RiderMe;
-  onDone: () => void;
-  className?: string;
-}) {
-  const { lang, tx } = useRiderLang();
+function useOfferResponder(offer: Offer, onDone: () => void, acceptMsg?: string, declineMsg?: string) {
+  const { tx } = useRiderLang();
   const now = useNow(500);
   const [busy, setBusy] = useState<"accept" | "decline" | null>(null);
   const expiredFired = useRef(false);
@@ -94,8 +84,6 @@ export function OfferCard({
   }
   const left = Math.max(0, Math.min(OFFER_SECONDS, anchor.remaining - (now - anchor.at) / 1000));
   const progressPct = Math.max(0, Math.min(100, (left / OFFER_SECONDS) * 100));
-  const t = offer.trip;
-  const landmark = (offer.pickup_landmark ?? t.pickup_landmark)?.trim() || null;
 
   useEffect(() => {
     expiredFired.current = false;
@@ -111,14 +99,33 @@ export function OfferCard({
   async function respond(kind: "accept" | "decline") {
     setBusy(kind);
     await run(
-      () => api(`/api/rider/offers/${t.id}/${kind}`, { method: "POST" }),
+      () => api(`/api/rider/offers/${offer.trip.id}/${kind}`, { method: "POST" }),
       kind === "accept"
-        ? tx("Trip accepted. Head to the pickup.", "ট্রিপ গৃহীত হয়েছে। পিকআপে রওনা দিন।")
-        : tx("Request rejected", "অনুরোধ বাতিল করা হয়েছে"),
+        ? acceptMsg ?? tx("Trip accepted. Head to the pickup.", "ট্রিপ গৃহীত হয়েছে। পিকআপে রওনা দিন।")
+        : declineMsg ?? tx("Request rejected", "অনুরোধ বাতিল করা হয়েছে"),
     );
     setBusy(null);
     onDone();
   }
+
+  return { left, progressPct, busy, respond };
+}
+
+export function OfferCard({
+  offer,
+  me,
+  onDone,
+  className,
+}: {
+  offer: Offer;
+  me: RiderMe;
+  onDone: () => void;
+  className?: string;
+}) {
+  const { lang, tx } = useRiderLang();
+  const { left, progressPct, busy, respond } = useOfferResponder(offer, onDone);
+  const t = offer.trip;
+  const landmark = (offer.pickup_landmark ?? t.pickup_landmark)?.trim() || null;
 
   return (
     <div className={cn("space-y-3 rounded-2xl border border-ring/60 bg-background/95 p-4 shadow-2xl backdrop-blur-md", className)}>
@@ -274,6 +281,136 @@ export function OfferCard({
             {busy === "accept" ? <Loader2 className="animate-spin" /> : <Check className="size-4" />} {tx("Accept", "গ্রহণ করুন")}
           </Button>
         </motion.div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Compact back-to-back offer banner shown above the BottomSheet while finishing a current drop-off.
+ * Intentionally compact so it never covers ActiveTripCard's "Complete Trip" action on 390x844 screens.
+ */
+export function ChainedOfferBanner({
+  offer,
+  onDone,
+  className,
+}: {
+  offer: Offer;
+  onDone: () => void;
+  className?: string;
+}) {
+  const { lang, tx } = useRiderLang();
+  const { left, progressPct, busy, respond } = useOfferResponder(
+    offer,
+    onDone,
+    tx("Next ride queued! Complete this trip to start it.", "পরবর্তী রাইড কিউ করা হয়েছে! এটি শেষ হলে শুরু হবে।"),
+    tx("Chained offer declined", "পরবর্তী অনুরোধ বাতিল করা হয়েছে"),
+  );
+  const t = offer.trip;
+  const landmark = (offer.pickup_landmark ?? t.pickup_landmark)?.trim() || null;
+
+  return (
+    <div
+      data-testid="chained-offer-banner"
+      className={cn(
+        "space-y-1.5 rounded-2xl border border-emerald-400/45 bg-background/95 p-2.5 shadow-xl backdrop-blur-md",
+        className,
+      )}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <Layers className="size-3.5 shrink-0 text-emerald-400" />
+          <span className="truncate text-[11px] font-semibold uppercase tracking-wide text-emerald-300">
+            {tx("Next ride near drop-off", "ড্রপ-অফের কাছে পরবর্তী রাইড")}
+          </span>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <span className="text-sm font-bold tabular-nums">{formatTaka(t.fare_estimate)}</span>
+          <span className="inline-flex items-center gap-0.5 rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-semibold tabular-nums">
+            <Clock className="size-2.5" /> {Math.ceil(left)}
+            {tx("s", "সে.")}
+          </span>
+        </div>
+      </div>
+
+      <Progress value={progressPct} className="h-1" />
+
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <div className="min-w-0 flex-1 truncate">
+          <span className="font-medium">{t.passenger_name}</span>
+          <span className="text-muted-foreground"> · {t.pickup_address}</span>
+          {landmark && <span className="text-amber-300"> ({landmark})</span>}
+        </div>
+        <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+          +{riderKm(offer.pickup_distance_km, lang)} · {riderKm(t.distance_km, lang)}
+        </span>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={!!busy}
+          className="h-8 border-red-400/40 text-xs text-red-300 hover:bg-red-500/15"
+          onClick={() => void respond("decline")}
+        >
+          {busy === "decline" ? <Loader2 className="size-3.5 animate-spin" /> : <X className="size-3.5" />}{" "}
+          {tx("Decline", "বাতিল")}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          disabled={!!busy}
+          className="h-8 bg-emerald-500 text-xs font-semibold text-emerald-950 hover:bg-emerald-400"
+          onClick={() => void respond("accept")}
+        >
+          {busy === "accept" ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}{" "}
+          {tx("Queue Next Ride", "পরবর্তীটি গ্রহণ করুন")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Shows the already-accepted queued trip inside the sheet without interfering with the current drop-off. */
+export function QueuedTripBanner({ trip, onChanged }: { trip: Trip; onChanged: () => void }) {
+  const { lang, tx } = useRiderLang();
+  const [busy, setBusy] = useState(false);
+
+  async function release() {
+    setBusy(true);
+    const ok = await run(
+      () => api(`/api/rider/trips/${trip.id}/cancel`, { json: { reason: "other" } }),
+      tx("Queued ride released", "কিউ করা রাইড ছেড়ে দেওয়া হয়েছে"),
+    );
+    setBusy(false);
+    if (ok) onChanged();
+  }
+
+  return (
+    <div
+      data-testid="queued-trip-banner"
+      className="space-y-1.5 rounded-xl border border-emerald-400/35 bg-emerald-500/10 p-3 text-xs"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-1.5 font-semibold text-emerald-300">
+          <Layers className="size-3.5 shrink-0" />
+          <span className="truncate">{tx("Queued next trip (starts after drop-off)", "পরবর্তী কিউ করা ট্রিপ (ড্রপ-অফের পর শুরু)")}</span>
+        </div>
+        <span className="shrink-0 font-bold tabular-nums text-foreground">{formatTaka(trip.fare_estimate)}</span>
+      </div>
+      <div className="text-muted-foreground">
+        <span className="font-medium text-foreground">{trip.passenger_name}</span> · {trip.pickup_address}
+        {trip.pickup_landmark ? ` (${trip.pickup_landmark})` : ""} · {riderKm(trip.distance_km, lang)}
+      </div>
+      <div className="flex items-center justify-between gap-2 pt-0.5">
+        <span className="text-[11px] text-muted-foreground">
+          {tx("Activates automatically when you complete this ride.", "বর্তমান ট্রিপ শেষ করলে স্বয়ংক্রিয়ভাবে চালু হবে।")}
+        </span>
+        <Button type="button" size="sm" variant="ghost" className="h-7 shrink-0 px-2 text-xs text-red-300 hover:text-red-200" disabled={busy} onClick={() => void release()}>
+          {busy ? <Loader2 className="size-3 animate-spin" /> : tx("Release", "ছেড়ে দিন")}
+        </Button>
       </div>
     </div>
   );

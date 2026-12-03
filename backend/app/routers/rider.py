@@ -14,7 +14,7 @@ from app.db import local_day_start, utcnow
 from app.geo import haversine_km
 from app.models import DemandForecast, MatchScore, PassengerRating, Payment, Profile, Rider, Trip, Vehicle
 from app.routers.auth import phone_taken
-from app.schemas import PassengerRateIn, RiderCancelIn, RiderContactIn, RiderOnboardingVehicleIn, RiderSafetyIn, AutoDriveIn, LocationIn, MessageIn, OfferOut, OnlineIn, RiderMe, TollIn, TripOut, iso_utc, live_eta_min, normalize_phone, rider_rating, trip_out, vehicle_out
+from app.schemas import ChainingIn, PassengerRateIn, RiderCancelIn, RiderContactIn, RiderOnboardingVehicleIn, RiderSafetyIn, AutoDriveIn, LocationIn, MessageIn, OfferOut, OnlineIn, RiderMe, TollIn, TripOut, iso_utc, live_eta_min, normalize_phone, rider_rating, trip_out, vehicle_out
 from app.security import DB, CurrentRider, verify_password
 from app.realtime import ADMINS, emit
 from app.services import alerts, availability, demand, documents, messages, payments, pricing, weather
@@ -73,6 +73,7 @@ def me(db: DB, rider: CurrentRider):
     )
     ready, missing = documents.verification_ready(db, rider)
     active_trip = trip_service.active_trip_for_rider(db, rider.id)
+    queued_trip = trip_service.queued_trip_for_rider(db, rider.id) if is_verified else None
     return RiderMe(
         id=rider.id,
         full_name=rider.profile.full_name,
@@ -96,6 +97,8 @@ def me(db: DB, rider: CurrentRider):
         commission_due=payments.rider_balance(db, rider.id)["commission_due"] if is_verified else 0.0,
         avatar_url=f"/api/documents/{rider.profile.avatar_doc_id}/file" if rider.profile.avatar_doc_id else None,
         live_eta_min=live_eta_min(active_trip, db) if active_trip else None,
+        accepts_chained_offers=rider.accepts_chained_offers is not False,
+        queued_trip=trip_out(db, queued_trip, for_rider=True) if queued_trip else None,
     )
 
 
@@ -167,7 +170,7 @@ def set_online(body: OnlineIn, db: DB, rider: CurrentRider):
             rider.current_lat, rider.current_lng = body.lat, body.lng
         if rider.current_lat is None:
             raise HTTPException(422, "Allow location access (or set your position on the map) before going online")
-    elif trip_service.active_trip_for_rider(db, rider.id):
+    elif trip_service.active_trip_for_rider(db, rider.id) or trip_service.queued_trip_for_rider(db, rider.id):
         raise HTTPException(status.HTTP_409_CONFLICT, "Finish your current trip before going offline")
     else:
         pending = db.scalar(select(Trip).where(Trip.status == "requested", Trip.offered_rider_id == rider.id))
@@ -176,6 +179,13 @@ def set_online(body: OnlineIn, db: DB, rider: CurrentRider):
     rider.is_online = body.is_online
     rider.last_seen = utcnow()
     emit(db, ADMINS, "live.changed", coalesce="admin-live")
+    db.commit()
+    return me(db, rider)
+
+
+@router.post("/chaining", response_model=RiderMe)
+def set_chaining(body: ChainingIn, db: DB, rider: CurrentRider):
+    rider.accepts_chained_offers = body.enabled
     db.commit()
     return me(db, rider)
 
@@ -202,11 +212,18 @@ def current_offer(db: DB, rider: CurrentRider):
         trip_service.decline(db, trip, rider)
         db.commit()
         return None
-    pickup_dist = (
-        round(haversine_km((rider.current_lat, rider.current_lng), (trip.pickup_lat, trip.pickup_lng)), 2)
-        if rider.current_lat is not None and rider.current_lng is not None
-        else 0.0
+    active = trip_service.active_trip_for_rider(db, rider.id)
+    is_chained = bool(active and active.status == "ongoing")
+    origin = (
+        (active.drop_lat, active.drop_lng)
+        if is_chained and active is not None
+        else (
+            (rider.current_lat, rider.current_lng)
+            if rider.current_lat is not None and rider.current_lng is not None
+            else None
+        )
     )
+    pickup_dist = round(haversine_km(origin, (trip.pickup_lat, trip.pickup_lng)), 2) if origin else 0.0
     now = utcnow()
     expires_at = trip.offered_at + timedelta(seconds=settings.offer_timeout_seconds)
     remaining = max(0.0, (expires_at - now).total_seconds())
@@ -221,6 +238,7 @@ def current_offer(db: DB, rider: CurrentRider):
         pickup_landmark=(trip.pickup_landmark or "").strip() or None,
         estimated_earning=estimated_earning,
         commission_pct=pct,
+        is_chained=is_chained,
     )
 
 

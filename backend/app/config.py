@@ -77,6 +77,9 @@ class Settings(BaseSettings):
     arrival_radius_m: float = 150.0
     # Rider within this distance of the drop-off may complete a trip.
     dropoff_radius_m: float = 300.0
+    # Ongoing riders within this drop-off radius or remaining ETA can receive a queued next trip offer.
+    chained_offer_distance_m: float = 800.0
+    chained_offer_eta_min: float = 2.0
     # Minimum elapsed seconds between trip start and manual completion.
     min_trip_duration_seconds: float = 15.0
 
