@@ -624,7 +624,18 @@ export interface GeoResult {
   lng: number;
 }
 
-export type DocumentType = "license" | "insurance" | "registration" | "photo" | "vehicle_photo";
+export type DocumentType =
+  | "license"
+  | "insurance"
+  | "registration"
+  | "photo"
+  | "vehicle_photo"
+  | "nid"
+  | "tax_token"
+  | "fitness_certificate"
+  | "enlistment_certificate";
+
+export type DocumentExpiryStatus = "expired" | "expiring_soon" | "valid";
 
 export interface RiderDocument {
   id: string;
@@ -637,12 +648,27 @@ export interface RiderDocument {
   review_note: string | null;
   uploaded_at: string | null;
   reviewed_at: string | null;
+  expires_at?: string | null;
+  expiry_status?: DocumentExpiryStatus | null;
+  days_until_expiry?: number | null;
+}
+
+export interface DocumentOverviewSlot {
+  doc_type: DocumentType;
+  label: string;
+  supports_expiry?: boolean;
+  applicable?: boolean;
+  applicable_note?: string | null;
+  document: RiderDocument | null;
 }
 
 export interface DocumentsOverview {
-  required: { doc_type: DocumentType; label: string; document: RiderDocument | null }[];
+  required: DocumentOverviewSlot[];
+  compliance?: DocumentOverviewSlot[];
   ready: boolean;
   missing: string[];
+  expired_count?: number;
+  expiring_soon_count?: number;
 }
 
 export interface RiderBalance {

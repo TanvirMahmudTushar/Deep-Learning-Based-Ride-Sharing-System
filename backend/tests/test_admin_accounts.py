@@ -52,7 +52,7 @@ def test_admin_accounts_search_stats_history_and_status_actions(client, admin_h)
             "password": "secret123",
             "role": "rider",
             "otp": "000000",
-            "license_no": "ACCOUNT-TEST-LICENSE",
+            "license_no": "DK-0453001C00001",
             "vehicle_type": "bike",
             "plate_no": "DHAKA TEST 11-1111",
             "vehicle_model": "Test Bike",
@@ -96,7 +96,7 @@ def test_admin_accounts_search_stats_history_and_status_actions(client, admin_h)
     rider_search = client.get(
         "/api/admin/accounts",
         headers=admin_h,
-        params={"search": "ACCOUNT-TEST-LICENSE", "role_filter": "rider", "status_filter": "pending"},
+        params={"search": "DK-0453001C00001", "role_filter": "rider", "status_filter": "pending"},
     )
     assert rider_search.status_code == 200, rider_search.text
     rider_account = rider_search.json()["items"][0]
@@ -159,7 +159,7 @@ def test_admin_accounts_includes_vehicle_change_and_block_filters(client, admin_
             "password": "secret123",
             "role": "rider",
             "otp": "000000",
-            "license_no": "VC-FILTER-LIC-1",
+            "license_no": "DK-0453002C00001",
             "vehicle_type": "bike",
             "plate_no": "DHAKA VC 11-1111",
             "vehicle_model": "Yamaha",
@@ -174,7 +174,7 @@ def test_admin_accounts_includes_vehicle_change_and_block_filters(client, admin_
             "password": "secret123",
             "role": "rider",
             "otp": "000000",
-            "license_no": "BLK-FILTER-LIC-2",
+            "license_no": "DK-0453003C00001",
             "vehicle_type": "bike",
             "plate_no": "DHAKA BLK 22-2222",
             "vehicle_model": "Honda",
@@ -209,7 +209,7 @@ def test_admin_accounts_includes_vehicle_change_and_block_filters(client, admin_
         vc_res = client.get(
             "/api/admin/accounts",
             headers=admin_h,
-            params={"vehicle_change_only": "true", "search": "VC-FILTER-LIC-1"},
+            params={"vehicle_change_only": "true", "search": "DK-0453002C00001"},
         )
         assert vc_res.status_code == 200
         vc_items = vc_res.json()["items"]

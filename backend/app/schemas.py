@@ -8,6 +8,7 @@ from pydantic_core import PydanticCustomError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.brta import parse_driving_license
 from app.db import utcnow
 from app.geo import haversine_km
 from app.models import PassengerRating, Rating, Rider, SafetyAlert, Trip, Vehicle
@@ -46,27 +47,40 @@ NewPassword = Annotated[str, Field(min_length=8, max_length=72), AfterValidator(
 # Surrounding spaces are removed before the length check, so "  " can't pass as a name.
 PersonName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
 
-_PHONE = re.compile(r"^\+?\d[\d\s-]{4,28}\d$")
+_BENGALI_TO_ASCII = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
+_BD_PHONE_RE = re.compile(r"^\+8801[3-9]\d{8}$")
 
 
 def normalize_phone(phone: str) -> str:
-    compact = re.sub(r"[\s-]+", "", phone.strip())
-    if compact.startswith("0") and len(compact) == 11 and compact.isdigit():
+    compact = re.sub(r"[\s()-]+", "", phone.translate(_BENGALI_TO_ASCII).strip())
+    if compact.startswith("01") and len(compact) == 11 and compact.isdigit():
         return "+88" + compact
-    if compact.startswith("880") and compact.isdigit():
+    if compact.startswith("8801") and len(compact) == 13 and compact.isdigit():
         return "+" + compact
     return compact
 
 
 def _valid_phone(phone: str) -> str:
     phone = phone.strip()
-    if not _PHONE.match(phone):
-        raise PydanticCustomError("invalid_phone", "Enter a valid phone number, like +8801712345678")
+    normalized = normalize_phone(phone)
+    if not _BD_PHONE_RE.match(normalized):
+        raise PydanticCustomError("invalid_phone", "Enter a valid Bangladesh mobile number (+88013-019, e.g. +8801712345678)")
     return phone
+
+
+def _valid_driving_license(dl: str) -> str:
+    normalized = parse_driving_license(dl)
+    if normalized is None:
+        raise PydanticCustomError(
+            "invalid_driving_license",
+            "Enter a valid BRTA Driving Licence number (e.g. DK-0451278C00012 or DK-0451278)",
+        )
+    return normalized
 
 
 # Riders call passengers and passengers call riders, so a phone number has to be dialable.
 PhoneNumber = Annotated[str, Field(max_length=32), AfterValidator(_valid_phone)]
+DrivingLicenseNo = Annotated[str, StringConstraints(strip_whitespace=True, min_length=4, max_length=40), AfterValidator(_valid_driving_license)]
 
 
 class RegisterIn(BaseModel):
@@ -76,7 +90,7 @@ class RegisterIn(BaseModel):
     password: NewPassword
     role: Literal["user", "rider", "support"] = "user"
     otp: str | None = Field(default=None, min_length=4, max_length=10)
-    license_no: Annotated[str | None, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)] = None
+    license_no: Annotated[str | None, StringConstraints(strip_whitespace=True, min_length=1, max_length=40), AfterValidator(lambda v: _valid_driving_license(v) if v is not None else None)] = None
     vehicle_type: VehicleType | None = None
     plate_no: Annotated[str | None, StringConstraints(strip_whitespace=True, min_length=1, max_length=32)] = None
     vehicle_model: Annotated[str | None, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)] = None
@@ -197,7 +211,7 @@ class RiderOnboardingVehicleIn(BaseModel):
     plate_no: str = Field(min_length=3, max_length=32)
     color: str = Field(min_length=2, max_length=32)
     registration_no: str = Field(min_length=3, max_length=64)
-    license_no: str = Field(min_length=2, max_length=40)
+    license_no: DrivingLicenseNo
 
 
 class VehicleChangeIn(BaseModel):

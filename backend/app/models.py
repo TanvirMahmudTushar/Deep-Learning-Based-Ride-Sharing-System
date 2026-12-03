@@ -448,6 +448,8 @@ class Settlement(Base):
 
 
 DOCUMENT_TYPES = ("license", "insurance", "registration", "photo")
+COMPLIANCE_DOCUMENT_TYPES = ("nid", "tax_token", "fitness_certificate", "enlistment_certificate")
+ALL_DOCUMENT_TYPES = DOCUMENT_TYPES + COMPLIANCE_DOCUMENT_TYPES
 
 
 class RiderDocument(Base):
@@ -455,7 +457,7 @@ class RiderDocument(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     rider_id: Mapped[str] = mapped_column(ForeignKey("riders.id"), index=True)
-    doc_type: Mapped[str] = mapped_column(String(20))  # license, registration, photo
+    doc_type: Mapped[str] = mapped_column(String(32))  # core & Bangladesh compliance doc types
     stored_name: Mapped[str] = mapped_column(String(80))
     original_name: Mapped[str] = mapped_column(String(200))
     content_type: Mapped[str] = mapped_column(String(60))
@@ -463,6 +465,7 @@ class RiderDocument(Base):
     status: Mapped[str] = mapped_column(String(10), default="pending")  # pending, approved, rejected
     review_note: Mapped[str | None] = mapped_column(String(300))
     reviewed_by: Mapped[str | None] = mapped_column(ForeignKey("profiles.id"))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime)
     uploaded_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime)
     # Set for documents that belong to a vehicle change request rather than the rider's own verification.

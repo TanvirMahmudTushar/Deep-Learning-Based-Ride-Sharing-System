@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SPRING_UI } from "@/components/ui/motion";
 import { api } from "@/lib/api";
+import { isValidBdPhone, normalizeBdPhone } from "@/lib/brta";
 import { saveSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import type { AuthResponse } from "@/lib/types";
@@ -49,10 +50,15 @@ function RegisterForm() {
     ev.preventDefault();
     const form = new FormData(ev.currentTarget);
     const field = (k: string) => String(form.get(k) ?? "").trim();
+    const rawPhone = field("phone");
+    if (!isValidBdPhone(rawPhone)) {
+      setError("Enter a valid Bangladesh mobile number (+88013–019, e.g. +8801712345678 or 01712345678).");
+      return;
+    }
     const nextDraft: DraftAccount = {
       full_name: field("full_name"),
       email: field("email"),
-      phone: field("phone"),
+      phone: normalizeBdPhone(rawPhone),
       // Sent exactly as typed: login doesn't trim, so spaces here must stay part of the password.
       password: String(form.get("password") ?? ""),
       role,
@@ -175,11 +181,12 @@ function RegisterForm() {
                           name="phone"
                           type="tel"
                           required
-                          minLength={6}
+                          minLength={11}
                           defaultValue={draft?.phone ?? ""}
-                          placeholder="+8801…"
+                          placeholder="+8801712345678"
                           autoComplete="tel"
                         />
+                        <p className="text-[11px] text-muted-foreground">Bangladesh mobile: +88013–019 or 01XXXXXXXXX</p>
                       </div>
                     </div>
                     <div className="space-y-2">

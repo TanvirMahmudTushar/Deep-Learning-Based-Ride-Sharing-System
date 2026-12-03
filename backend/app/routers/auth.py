@@ -1,7 +1,7 @@
 from fastapi import APIRouter, HTTPException, Request, status
 from sqlalchemy import select
 
-from app.brta import normalize_plate
+from app.brta import normalize_driving_license, normalize_plate
 from app.config import settings
 from app.models import Profile, Rider, Vehicle
 from app.realtime import ADMINS, emit
@@ -99,7 +99,11 @@ def register(body: RegisterIn, db: DB):
     if body.role == "support":
         emit(db, ADMINS, "support.changed", notify=("New support agent", f"{profile.full_name} signed up as a support agent."))
     if body.role == "rider":
-        rider = Rider(profile_id=profile.id, license_no=(body.license_no or "").strip(), status="pending")
+        rider = Rider(
+            profile_id=profile.id,
+            license_no=normalize_driving_license(body.license_no) if body.license_no else "",
+            status="pending",
+        )
         db.add(rider)
         db.flush()
         if plate is not None:

@@ -181,3 +181,25 @@ def normalize_plate(raw: str, vehicle_type: str | None = None) -> str:
         return f"{region} {class_code}-{num}"
     return raw.translate(_BENGALI_TO_ASCII).strip().upper()
 
+
+_BRTA_DL_RE = re.compile(r"^([A-Z]{2,3})[\s\-_]*(\d{7})(?:[\s\-_]*([A-Z]\d{4,5}))?$")
+
+
+def parse_driving_license(raw: str) -> str | None:
+    """Parse and normalize a Bangladesh BRTA Smart Card / legacy Driving Licence number.
+
+    Accepts BRTA circle prefix + 7 digits + optional Smart Card suffix (e.g. DK-0451278C00012 or DK-0451278).
+    Translates Bengali numerals (০-৯) to ASCII. Returns None if invalid.
+    """
+    clean = raw.translate(_BENGALI_TO_ASCII).strip().upper()
+    m = _BRTA_DL_RE.match(clean)
+    if not m:
+        return None
+    prefix, serial, suffix = m.groups()
+    return f"{prefix}-{serial}{suffix or ''}"
+
+
+def normalize_driving_license(raw: str) -> str:
+    parsed = parse_driving_license(raw)
+    return parsed if parsed is not None else raw.translate(_BENGALI_TO_ASCII).strip().upper()
+

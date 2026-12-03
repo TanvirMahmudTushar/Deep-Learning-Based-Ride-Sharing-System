@@ -292,7 +292,7 @@ def test_registered_deep_learning_demand_model_is_used(client, admin_h, monkeypa
 def test_register_rider_needs_verification(client):
     body = {
         "full_name": "New Rider", "email": "new.rider@example.com", "phone": "+8801700000000", "password": "secret123",
-        "role": "rider", "otp": "000000", "license_no": "DK-1", "vehicle_type": "cng", "plate_no": "dhaka metro-tha 11-1111", "vehicle_model": "Bajaj RE",
+        "role": "rider", "otp": "000000", "license_no": "DK-0451001C00001", "vehicle_type": "cng", "plate_no": "dhaka metro-tha 11-1111", "vehicle_model": "Bajaj RE",
     }
     resp = client.post("/api/auth/register", json=body)
     assert resp.status_code == 201, resp.text
@@ -372,7 +372,7 @@ def test_rider_otp_signup_and_onboarding_vehicle(client):
             "plate_no": "dhaka metro-ga 22-3344",
             "color": "Pearl White",
             "registration_no": "reg-998877",
-            "license_no": "DK-9988",
+            "license_no": "DK-0459988C00001",
         },
     )
     assert saved.status_code == 200, saved.text
@@ -382,7 +382,7 @@ def test_rider_otp_signup_and_onboarding_vehicle(client):
     assert v["color"] == "Pearl White"
     assert v["registration_no"] == "REG-998877"
     assert v["verified"] is False
-    assert saved.json()["license_no"] == "DK-9988"
+    assert saved.json()["license_no"] == "DK-0459988C00001"
     assert saved.json()["earnings_today"] == 0 and saved.json()["trips_completed"] == 0
 
     from app.services.documents import placeholder_png
@@ -503,7 +503,7 @@ def test_incomplete_rider_cannot_verify_or_go_online(client, admin_h):
             "model": "Yamaha FZ-S",
             "color": "Black",
             "registration_no": "REG-9301",
-            "license_no": "DK-9301",
+            "license_no": "DK-0459301C00001",
         },
     )
     assert onboard.status_code == 200, onboard.text
@@ -522,7 +522,7 @@ def test_incomplete_rider_cannot_verify_or_go_online(client, admin_h):
 
     with SessionLocal() as db:
         rider = db.get(Rider, rider_id)
-        rider.license_no = "DK-9301"
+        rider.license_no = "DK-0459301C00001"
         rider.vehicle.retired_at = utcnow()
         db.commit()
 
@@ -625,7 +625,7 @@ def test_new_verified_rider_has_zero_cancel_rate(client, admin_h):
             "password": "secret123",
             "role": "rider",
             "otp": "000000",
-            "license_no": "DK-ZC-1",
+            "license_no": "DK-0451002C00001",
             "vehicle_type": "bike",
             "plate_no": "DHAKA METRO-HA 55-4433",
             "vehicle_model": "Yamaha FZ",

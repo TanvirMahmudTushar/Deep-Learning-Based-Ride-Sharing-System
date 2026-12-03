@@ -223,3 +223,37 @@ export function formatPlate(region: string, classCode: string, number6: string):
   return `${region.trim().toUpperCase()} ${classCode.trim().toUpperCase()}-${formattedNum}`;
 }
 
+const BD_PHONE_RE = /^\+8801[3-9]\d{8}$/;
+const BRTA_DL_RE = /^([A-Z]{2,3})[\s\-_]*(\d{7})(?:[\s\-_]*([A-Z]\d{4,5}))?$/;
+
+/** Normalize a Bangladesh mobile number into +8801XXXXXXXXX when valid. */
+export function normalizeBdPhone(raw: string): string {
+  const compact = toAsciiDigits(raw).trim().replace(/[\s()-]+/g, "");
+  if (compact.startsWith("01") && compact.length === 11 && /^\d+$/.test(compact)) {
+    return `+88${compact}`;
+  }
+  if (compact.startsWith("8801") && compact.length === 13 && /^\d+$/.test(compact)) {
+    return `+${compact}`;
+  }
+  return compact;
+}
+
+/** Validate a Bangladesh mobile operator number (+88013-019). */
+export function isValidBdPhone(raw: string): boolean {
+  return BD_PHONE_RE.test(normalizeBdPhone(raw));
+}
+
+/** Normalize a BRTA Driving Licence number into <CIRCLE>-<7 DIGITS>[<SUFFIX>]. */
+export function normalizeDrivingLicense(raw: string): string {
+  const clean = toAsciiDigits(raw).trim().toUpperCase();
+  const match = clean.match(BRTA_DL_RE);
+  if (!match) return clean;
+  const [, prefix, serial, suffix] = match;
+  return `${prefix}-${serial}${suffix ?? ""}`;
+}
+
+/** Validate a BRTA Smart Card or legacy Driving Licence number. */
+export function isValidDrivingLicense(raw: string): boolean {
+  return BRTA_DL_RE.test(toAsciiDigits(raw).trim().toUpperCase());
+}
+

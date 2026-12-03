@@ -5,6 +5,7 @@ import useSWR from "swr";
 import { motion } from "framer-motion";
 import { CheckCircle2, Clock, RefreshCw, ShieldAlert, ShieldCheck, Unlock } from "lucide-react";
 import { toast } from "sonner";
+import { ComplianceSummaryAlert } from "@/components/rider/documents-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SPRING_BOUNCY, SPRING_UI } from "@/components/ui/motion";
@@ -135,6 +136,8 @@ export function VerificationStatusCard({
           </p>
         </div>
       </div>
+
+      {docs && <ComplianceSummaryAlert overview={docs} />}
 
       <div className="space-y-2.5">
         {steps.map((s, idx) => (

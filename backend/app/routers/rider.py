@@ -8,7 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import case, func, or_, select
 
-from app.brta import normalize_plate
+from app.brta import normalize_driving_license, normalize_plate
 from app.config import settings
 from app.db import local_day_start, utcnow
 from app.geo import haversine_km
@@ -127,7 +127,7 @@ def save_onboarding_vehicle(body: RiderOnboardingVehicleIn, db: DB, rider: Curre
     )
     if taken:
         raise HTTPException(status.HTTP_409_CONFLICT, "A vehicle with this plate number is already registered")
-    rider.license_no = body.license_no.strip()
+    rider.license_no = normalize_driving_license(body.license_no)
     v = rider.vehicle
     if v is None:
         v = Vehicle(
