@@ -120,6 +120,7 @@ export interface Trip {
   pickup: LatLng;
   drop: LatLng;
   pickup_address: string;
+  pickup_landmark?: string | null;
   drop_address: string;
   distance_km: number;
   fare_estimate: number;
@@ -199,6 +200,7 @@ export interface Offer {
   expires_at: string;
   remaining_seconds: number;
   pickup_distance_km: number;
+  pickup_landmark?: string | null;
   estimated_earning?: number | null;
   commission_pct?: number | null;
 }

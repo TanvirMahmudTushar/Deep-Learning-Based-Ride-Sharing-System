@@ -79,6 +79,7 @@ def create_trip(
     vehicle_type: str,
     pickup_address: str | None = None,
     drop_address: str | None = None,
+    pickup_landmark: str | None = None,
 ) -> Trip:
     if active_trip_for_user(db, user.id):
         raise TripError(409, "You already have an active trip")
@@ -87,6 +88,7 @@ def create_trip(
     route = get_route(pickup, drop)
     q = pricing.quote(db, pickup, route, vehicle_type)
     zone = nearest_zone(db, pickup)
+    landmark = (pickup_landmark or "").strip() or None
     trip = Trip(
         user_id=user.id,
         pickup_zone_id=zone.id if zone else None,
@@ -94,6 +96,7 @@ def create_trip(
         pickup_lat=pickup[0],
         pickup_lng=pickup[1],
         pickup_address=pickup_address or describe_point(db, pickup),
+        pickup_landmark=landmark,
         drop_lat=drop[0],
         drop_lng=drop[1],
         drop_address=drop_address or describe_point(db, drop),

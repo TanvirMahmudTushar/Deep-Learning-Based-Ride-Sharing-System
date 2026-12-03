@@ -218,6 +218,7 @@ def current_offer(db: DB, rider: CurrentRider):
         expires_at=expires_at,
         remaining_seconds=round(remaining, 2),
         pickup_distance_km=pickup_dist,
+        pickup_landmark=(trip.pickup_landmark or "").strip() or None,
         estimated_earning=estimated_earning,
         commission_pct=pct,
     )

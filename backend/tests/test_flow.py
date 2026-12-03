@@ -783,4 +783,33 @@ def test_dhaka_eta_peak_rain_and_gridlock_recalibration(client, user_h, rider_h)
     assert client.post(f"/api/rider/trips/{trip_id}/collect", headers=rider_h).status_code == 200
 
 
+def test_pickup_landmark_surfaces_on_offer_and_active_trip(client, user_h, rider_h):
+    with SessionLocal() as db:
+        db.execute(update(Rider).where(Rider.is_simulated.is_(True)).values(is_online=False))
+        db.commit()
+
+    assert client.post("/api/rider/online", headers=rider_h, json={"is_online": True, **GULSHAN}).status_code == 200
+    landmark = "Opposite Banani Bridge mor, beside Swapno gate 2nd goli"
+    created = client.post(
+        "/api/trips",
+        headers=user_h,
+        json={"pickup": GULSHAN, "drop": DHANMONDI, "vehicle_type": "bike", "pickup_landmark": f"  {landmark}  "},
+    )
+    assert created.status_code == 201, created.text
+    trip = created.json()
+    assert trip["pickup_landmark"] == landmark
+
+    offer = client.get("/api/rider/offer", headers=rider_h).json()
+    assert offer["pickup_landmark"] == landmark
+    assert offer["trip"]["pickup_landmark"] == landmark
+
+    accepted = client.post(f"/api/rider/offers/{trip['id']}/accept", headers=rider_h).json()
+    assert accepted["pickup_landmark"] == landmark
+
+    active = client.get("/api/rider/active", headers=rider_h).json()
+    assert active["pickup_landmark"] == landmark
+
+    assert client.post(f"/api/trips/{trip['id']}/cancel", headers=user_h, json={}).status_code == 200
+
+
 

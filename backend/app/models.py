@@ -113,6 +113,7 @@ class Trip(Base):
     pickup_lat: Mapped[float] = mapped_column(Float)
     pickup_lng: Mapped[float] = mapped_column(Float)
     pickup_address: Mapped[str] = mapped_column(String(160), default="")
+    pickup_landmark: Mapped[str | None] = mapped_column(String(160))
     drop_lat: Mapped[float] = mapped_column(Float)
     drop_lng: Mapped[float] = mapped_column(Float)
     drop_address: Mapped[str] = mapped_column(String(160), default="")

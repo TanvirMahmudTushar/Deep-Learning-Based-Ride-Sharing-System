@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
-import { Banknote, Check, Clock, ExternalLink, Loader2, MapPin, Navigation, Navigation2, Phone, ShieldAlert, Star, X } from "lucide-react";
+import { Banknote, Check, Clock, CornerDownRight, ExternalLink, Loader2, MapPin, Navigation, Navigation2, Phone, ShieldAlert, Star, X } from "lucide-react";
 import { TripStatusBadge, VehicleTag } from "@/components/ride-bits";
 import { RiderCancelDialog } from "@/components/rider/cancel-dialog";
 import { TripChat } from "@/components/trip-chat";
@@ -88,6 +88,7 @@ export function OfferCard({
   const left = Math.max(0, Math.min(OFFER_SECONDS, anchor.remaining - (now - anchor.at) / 1000));
   const progressPct = Math.max(0, Math.min(100, (left / OFFER_SECONDS) * 100));
   const t = offer.trip;
+  const landmark = (offer.pickup_landmark ?? t.pickup_landmark)?.trim() || null;
 
   useEffect(() => {
     expiredFired.current = false;
@@ -206,6 +207,18 @@ export function OfferCard({
             <span className="font-medium">{t.pickup_address}</span>
           </div>
         </div>
+        {landmark && (
+          <div
+            data-testid="offer-pickup-landmark"
+            className="flex items-start gap-1.5 rounded-lg border border-amber-400/35 bg-amber-400/10 px-2.5 py-1.5 text-xs text-amber-200"
+          >
+            <CornerDownRight className="mt-0.5 size-3.5 shrink-0 text-amber-300" />
+            <div className="min-w-0">
+              <span className="font-semibold">{tx("Pickup landmark:", "পিকআপ ল্যান্ডমার্ক:")} </span>
+              <span className="break-words text-foreground">{landmark}</span>
+            </div>
+          </div>
+        )}
         <div className="flex items-start gap-2">
           <span className="mt-1.5 size-2 shrink-0 rounded-full border-2 border-foreground" />
           <div className="min-w-0 flex-1">
@@ -497,6 +510,23 @@ export function ActiveTripCard({
               {trip.pickup_address}
             </span>
           </div>
+          {trip.pickup_landmark && (
+            <div
+              data-testid="active-pickup-landmark"
+              className={cn(
+                "flex items-start gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs",
+                stage === "ongoing"
+                  ? "border-border/70 bg-background/60 text-muted-foreground"
+                  : "border-amber-400/40 bg-amber-400/12 text-amber-200",
+              )}
+            >
+              <CornerDownRight className={cn("mt-0.5 size-3.5 shrink-0", stage === "ongoing" ? "text-muted-foreground" : "text-amber-300")} />
+              <div className="min-w-0">
+                <span className="font-semibold">{tx("Pickup note:", "পিকআপ নির্দেশনা:")} </span>
+                <span className="break-words text-foreground">{trip.pickup_landmark}</span>
+              </div>
+            </div>
+          )}
           <div className={cn("flex items-start gap-2", stage === "ongoing" ? "text-sm font-medium text-foreground" : "text-xs text-muted-foreground")}>
             <MapPin className={cn("mt-0.5 size-3.5 shrink-0", stage === "ongoing" ? "text-primary" : "text-muted-foreground")} />
             <span className="min-w-0 leading-snug">

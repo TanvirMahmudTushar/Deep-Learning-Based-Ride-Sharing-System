@@ -80,7 +80,14 @@ function TripSummary({ trip }: { trip: Trip }) {
     <div className="space-y-2 text-sm">
       <div className="flex gap-3">
         <span className="mt-1 size-2 shrink-0 rounded-full bg-foreground" />
-        <span className="text-muted-foreground">{trip.pickup_address}</span>
+        <div className="min-w-0">
+          <div className="text-muted-foreground">{trip.pickup_address}</div>
+          {trip.pickup_landmark && (
+            <div className="mt-0.5 text-xs font-medium text-amber-300">
+              Landmark: {trip.pickup_landmark}
+            </div>
+          )}
+        </div>
       </div>
       <div className="flex gap-3">
         <span className="mt-1 size-2 shrink-0 rounded-full border-2 border-foreground" />

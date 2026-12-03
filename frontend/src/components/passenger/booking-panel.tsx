@@ -1,9 +1,11 @@
 "use client";
 
-import { Loader2, MapPin, MousePointerClick, TrendingUp, Users } from "lucide-react";
+import { Loader2, MapPin, MousePointerClick, Navigation, TrendingUp, Users } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { VehicleIcon } from "@/components/ride-bits";
@@ -24,6 +26,8 @@ interface Props {
   zones: Zone[];
   places: SavedPlace[];
   pickup: PlacePoint | null;
+  pickupLandmark: string;
+  onPickupLandmark: (value: string) => void;
   drop: PlacePoint | null;
   target: "pickup" | "drop";
   onTarget: (t: "pickup" | "drop") => void;
@@ -120,6 +124,22 @@ export function BookingPanel(props: Props) {
           onTarget={() => props.onTarget("drop")}
           onPick={(p) => props.onPick("drop", p)}
         />
+        <div className="space-y-1">
+          <Label htmlFor="pickup-landmark" className="text-xs text-muted-foreground">
+            Pickup landmark / mor / goli (optional)
+          </Label>
+          <div className="relative">
+            <Navigation className="pointer-events-none absolute top-2.5 left-2.5 size-3.5 text-muted-foreground" />
+            <Input
+              id="pickup-landmark"
+              value={props.pickupLandmark}
+              onChange={(e) => props.onPickupLandmark(e.target.value)}
+              maxLength={160}
+              placeholder="e.g. Beside Agora gate, 2nd goli left"
+              className="h-8 pl-8 text-xs"
+            />
+          </div>
+        </div>
         {props.places.length > 0 && (
           <div className="flex flex-wrap gap-1.5" aria-label="Saved places">
             {props.places.map((pl) => {

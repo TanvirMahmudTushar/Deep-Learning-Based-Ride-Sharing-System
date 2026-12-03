@@ -283,6 +283,7 @@ class TripCreate(BaseModel):
     drop: LatLng
     vehicle_type: VehicleType
     pickup_address: str | None = Field(default=None, max_length=160)
+    pickup_landmark: Annotated[str | None, StringConstraints(strip_whitespace=True, max_length=160)] = None
     drop_address: str | None = Field(default=None, max_length=160)
 
 
@@ -313,6 +314,7 @@ class TripOut(BaseModel):
     pickup: LatLng
     drop: LatLng
     pickup_address: str
+    pickup_landmark: str | None = None
     drop_address: str
     distance_km: float
     fare_estimate: float
@@ -431,6 +433,7 @@ def trip_out(db: Session, trip: Trip, include_route: bool = True, for_rider: boo
         pickup=LatLng(lat=trip.pickup_lat, lng=trip.pickup_lng),
         drop=LatLng(lat=trip.drop_lat, lng=trip.drop_lng),
         pickup_address=trip.pickup_address,
+        pickup_landmark=(trip.pickup_landmark or "").strip() or None,
         drop_address=trip.drop_address,
         distance_km=trip.distance_km,
         fare_estimate=float(trip.fare_estimate),
@@ -581,6 +584,7 @@ class OfferOut(BaseModel):
     expires_at: UTCDateTime
     remaining_seconds: float
     pickup_distance_km: float
+    pickup_landmark: str | None = None
     estimated_earning: float | None = None
     commission_pct: float | None = None
 
