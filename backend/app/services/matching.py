@@ -19,6 +19,7 @@ from app.realtime import emit
 from app.services import availability, rider_prefs
 from app.services.predictors import cancellation_predictor, eta_predictor, is_peak
 from app.services.routing import DETOUR_FACTOR
+from app.services.weather import is_raining
 
 CANCEL_PENALTY_MIN = 20.0
 
@@ -57,11 +58,12 @@ def rank_candidates(db: Session, trip: Trip) -> list[MatchScore]:
     riders = availability.free_riders_near(db, pickup, trip.vehicle_type_requested, settings.match_radius_km, exclude=tried | blocked)
     rates = rider_cancel_rates(db, [r.id for r in riders])
     now = utcnow()
+    raining = is_raining(db)
 
     scored = []
     for r in riders:
         pickup_km = availability.distance_to(r, pickup) * DETOUR_FACTOR
-        eta = eta_predictor.predict_eta(pickup_km, trip.vehicle_type_requested, now)
+        eta = eta_predictor.predict_eta(pickup_km, trip.vehicle_type_requested, now, raining=raining)
         p_cancel = cancellation_predictor.cancel_probability(
             pickup_km=pickup_km, trip_km=trip.distance_km, rider_cancel_rate=rates.get(r.id, 0.05), peak=is_peak(now)
         )

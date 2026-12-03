@@ -15,12 +15,17 @@ from typing import Protocol
 
 from app.db import local_time
 
-PEAK_HOURS = {8, 9, 10, 17, 18, 19, 20}
+# Bangladesh workweek is Sun..Thu (weekday 6,0,1,2,3); Fri/Sat (4,5) are weekend days.
+WEEKDAY_PEAK_HOURS = {7, 8, 9, 10, 11, 16, 17, 18, 19, 20, 21}
+WEEKEND_PEAK_HOURS = {17, 18, 19, 20}
+PEAK_HOURS = WEEKDAY_PEAK_HOURS
 WEEKEND_DAYS = {4, 5}  # Friday and Saturday in Bangladesh (Monday == 0)
 
 
 def is_peak(when: datetime) -> bool:
-    return local_time(when).hour in PEAK_HOURS
+    lt = local_time(when)
+    hours = WEEKEND_PEAK_HOURS if lt.weekday() in WEEKEND_DAYS else WEEKDAY_PEAK_HOURS
+    return lt.hour in hours
 
 
 class PredictionModel(Protocol):
@@ -32,22 +37,30 @@ class PredictionModel(Protocol):
 
 
 class EtaPredictor:
-    """Baseline: road distance / typical Dhaka speed per vehicle type, slowed at peak hours."""
+    """Baseline: road distance / Dhaka average speed per vehicle, slowed at peak hours & rain."""
 
     name = "distance-over-speed-v1"
     kind = "baseline"
-    description = "Road distance divided by average speed per vehicle type, x1.35 at peak hours"
+    description = "Road distance divided by Dhaka speed per vehicle type, x1.5 at peak hours and x1.25 when raining"
 
-    SPEED_KMH = {"bike": 22.0, "cng": 16.0, "car": 14.0}
-    PEAK_FACTOR = 1.35
+    SPEED_KMH = {"bike": 20.0, "cng": 14.5, "car": 12.5}
+    PEAK_FACTOR = 1.5
+    RAIN_FACTOR = 1.25
 
     def predict(self, features: dict) -> float:
-        return self.predict_eta(features["distance_km"], features["vehicle_type"], features["when"])
+        return self.predict_eta(
+            features["distance_km"],
+            features["vehicle_type"],
+            features["when"],
+            raining=bool(features.get("raining", False)),
+        )
 
-    def predict_eta(self, distance_km: float, vehicle_type: str, when: datetime) -> float:
+    def predict_eta(self, distance_km: float, vehicle_type: str, when: datetime, *, raining: bool = False) -> float:
         minutes = distance_km / self.SPEED_KMH[vehicle_type] * 60
         if is_peak(when):
             minutes *= self.PEAK_FACTOR
+        if raining:
+            minutes *= self.RAIN_FACTOR
         return max(1.0, round(minutes, 1))
 
 
@@ -113,14 +126,16 @@ class CancellationPredictor:
 
 
 class AnomalyDetector:
-    """Baseline: fixed distance-from-route threshold, plus a long-stop rule."""
+    """Baseline: recalibrated Dhaka route-deviation and gridlock-aware long-stop detector."""
 
     name = "route-threshold-v1"
     kind = "baseline"
-    description = "Flags GPS points more than 0.5 km off the planned route, or stops longer than 3 minutes"
+    description = "Flags GPS points > 0.75 km off route (U-loop/flyover tolerant), or stationary stops > 5-10 min"
 
-    DEVIATION_THRESHOLD_KM = 0.5
-    LONG_STOP_MINUTES = 3.0
+    DEVIATION_THRESHOLD_KM = 0.75
+    LONG_STOP_MINUTES = 5.0
+    PEAK_STOP_MULTIPLIER = 1.6
+    RAIN_STOP_MULTIPLIER = 1.25
 
     def predict(self, features: dict) -> float:
         return self.score(features["distance_from_route_km"])
@@ -128,6 +143,15 @@ class AnomalyDetector:
     def score(self, distance_from_route_km: float) -> float:
         """Score >= 1 means anomalous."""
         return round(distance_from_route_km / self.DEVIATION_THRESHOLD_KM, 3)
+
+    def long_stop_threshold_min(self, when: datetime, *, raining: bool = False) -> float:
+        """Longer allowed standstill windows during Dhaka office peaks and heavy rain."""
+        threshold = self.LONG_STOP_MINUTES
+        if is_peak(when):
+            threshold *= self.PEAK_STOP_MULTIPLIER
+        if raining:
+            threshold *= self.RAIN_STOP_MULTIPLIER
+        return round(min(10.0, threshold), 1)
 
 
 eta_predictor = EtaPredictor()

@@ -90,9 +90,10 @@ def rule_for(db: Session, vehicle_type: str) -> PricingRule:
 
 def quote(db: Session, pickup: Point, route: Route, vehicle_type: str, with_reason: bool = True) -> Quote:
     now = utcnow()
+    raining = is_raining(db)
     rule = rule_for(db, vehicle_type)
     zone = nearest_zone(db, pickup)
-    eta = eta_predictor.predict_eta(route.distance_km, vehicle_type, now)
+    eta = eta_predictor.predict_eta(route.distance_km, vehicle_type, now, raining=raining)
 
     nearby = availability.free_riders_near(db, pickup, vehicle_type, SUPPLY_RADIUS_KM)
     expected = expected_next_hour(db, zone.id, vehicle_type) if zone else 0.0
@@ -104,7 +105,7 @@ def quote(db: Session, pickup: Point, route: Route, vehicle_type: str, with_reas
     candidates = nearby or availability.free_riders_near(db, pickup, vehicle_type, 8.0)
     if candidates:
         closest_km = min(availability.distance_to(r, pickup) for r in candidates) * DETOUR_FACTOR
-        nearest_eta = eta_predictor.predict_eta(closest_km, vehicle_type, now)
+        nearest_eta = eta_predictor.predict_eta(closest_km, vehicle_type, now, raining=raining)
 
     zone_name = zone.name if zone else "your area"
     reason = ""
@@ -117,7 +118,7 @@ def quote(db: Session, pickup: Point, route: Route, vehicle_type: str, with_reas
                 "demand_level": level,
                 "expected_requests": expected,
                 "available_riders": len(nearby),
-                "raining": is_raining(db),
+                "raining": raining,
                 "peak": is_peak(now),
             }
         )

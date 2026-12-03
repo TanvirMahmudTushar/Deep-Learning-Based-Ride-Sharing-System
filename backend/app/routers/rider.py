@@ -95,7 +95,7 @@ def me(db: DB, rider: CurrentRider):
         missing_documents=missing,
         commission_due=payments.rider_balance(db, rider.id)["commission_due"] if is_verified else 0.0,
         avatar_url=f"/api/documents/{rider.profile.avatar_doc_id}/file" if rider.profile.avatar_doc_id else None,
-        live_eta_min=live_eta_min(active_trip) if active_trip else None,
+        live_eta_min=live_eta_min(active_trip, db) if active_trip else None,
     )
 
 

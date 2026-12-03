@@ -12,8 +12,11 @@ from app.realtime import ADMINS, emit
 from app.services.alert_severity import anomaly_severity
 from app.services.groq_client import summarize_alert
 from app.services.predictors import anomaly_detector
+from app.services.weather import is_raining
 
-MOVING_SPEED_KMH = 2.0
+# Slow gridlock creep (1.2-4 km/h between signals) counts as moving; < 1.2 km/h is stationary.
+MOVING_SPEED_KMH = 1.2
+GRIDLOCK_CRAWL_KM = 0.08
 
 
 def _has_alert(db: Session, trip_id: str, alert_type: str) -> bool:
@@ -46,10 +49,30 @@ def check_location(db: Session, trip: Trip, p: Point, speed_kmh: float, time_sca
             .order_by(TripLocation.recorded_at.desc())
         )
         since = max(filter(None, [last_moving, trip.started_at]))
-        stopped_min = (utcnow() - since).total_seconds() / 60 * time_scale
-        if stopped_min >= anomaly_detector.LONG_STOP_MINUTES:
-            stop_score = round(stopped_min / anomaly_detector.LONG_STOP_MINUTES, 3)
-            return _create(db, trip, "long_stop", stop_score, {**base, "stop_minutes": round(stopped_min, 1)})
+        now = utcnow()
+        stopped_min = (now - since).total_seconds() / 60 * time_scale
+
+        # If locations inside the low-speed window progressed noticeably (>80m), treat as Dhaka crawl rather than halted.
+        window_pts = db.execute(
+            select(TripLocation.lat, TripLocation.lng)
+            .where(TripLocation.trip_id == trip.id, TripLocation.recorded_at >= since)
+            .order_by(TripLocation.recorded_at.asc())
+        ).all()
+        if window_pts:
+            anchor = (float(window_pts[0][0]), float(window_pts[0][1]))
+            if haversine_km(anchor, p) >= GRIDLOCK_CRAWL_KM:
+                return None
+
+        threshold_min = anomaly_detector.long_stop_threshold_min(now, raining=is_raining(db))
+        if stopped_min >= threshold_min:
+            stop_score = round(stopped_min / threshold_min, 3)
+            return _create(
+                db,
+                trip,
+                "long_stop",
+                stop_score,
+                {**base, "stop_minutes": round(stopped_min, 1), "threshold_minutes": threshold_min},
+            )
     return None
 
 

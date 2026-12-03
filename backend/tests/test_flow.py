@@ -178,16 +178,19 @@ def test_long_stop_alert(client, user_h, rider_h, admin_h):
     client.post(f"/api/rider/trips/{trip['id']}/start", headers=rider_h)
     with SessionLocal() as db:
         t = db.get(Trip, trip["id"])
-        t.started_at = t.started_at - timedelta(minutes=5)
+        t.started_at = t.started_at - timedelta(minutes=12)
         db.commit()
     client.post("/api/rider/location", headers=rider_h, json={**GULSHAN, "speed_kmh": 0})
     with SessionLocal() as db:
         types = set(db.scalars(select(SafetyAlert.alert_type).where(SafetyAlert.trip_id == trip["id"])))
     assert types == {"long_stop"}
     alert = next(a for a in client.get("/api/admin/alerts", headers=admin_h).json() if a["trip_id"] == trip["id"])
-    assert alert["severity"] == "moderate"
+    assert alert["severity"] in ("moderate", "high")
     client.post("/api/rider/location", headers=rider_h, json={**DHANMONDI, "speed_kmh": 25})
     client.post(f"/api/rider/trips/{trip['id']}/complete", headers=rider_h)
+    with SessionLocal() as db:
+        db.execute(update(SafetyAlert).where(SafetyAlert.trip_id == trip["id"]).values(status="closed"))
+        db.commit()
 
 
 def test_admin_dashboard_endpoints(client, admin_h, user_h):
@@ -722,6 +725,62 @@ def test_rider_rates_passenger_and_updates_offer_rating(client, user_h, rider_h)
     assert offer.json()["trip"]["passenger_rating"] == 5.0
     assert offer.json()["trip"]["passenger_rating_count"] == 1
     assert client.post(f"/api/trips/{trip2['id']}/cancel", headers=user_h, json={}).status_code == 200
+
+
+def test_dhaka_eta_peak_rain_and_gridlock_recalibration(client, user_h, rider_h):
+    from datetime import datetime
+    from app.services.predictors import anomaly_detector, eta_predictor, is_peak
+
+    # Dhaka local times (UTC = local - 6h)
+    # Sunday 09:00 BST -> 03:00 UTC (office/school morning rush = peak)
+    sun_morning = datetime(2026, 11, 29, 3, 0)
+    # Friday 09:00 BST -> 03:00 UTC (Friday weekend morning = off-peak)
+    fri_morning = datetime(2026, 11, 27, 3, 0)
+    # Sunday 18:00 BST -> 12:00 UTC (evening peak)
+    sun_evening = datetime(2026, 11, 29, 12, 0)
+
+    assert is_peak(sun_morning) is True
+    assert is_peak(fri_morning) is False
+    assert is_peak(sun_evening) is True
+
+    # Peak & rain increase predicted ETAs realistically
+    off_eta = eta_predictor.predict_eta(5.0, "car", fri_morning, raining=False)
+    peak_eta = eta_predictor.predict_eta(5.0, "car", sun_morning, raining=False)
+    rain_peak_eta = eta_predictor.predict_eta(5.0, "car", sun_morning, raining=True)
+    assert off_eta < peak_eta < rain_peak_eta
+
+    # U-loop/flyover ramps (<0.75km deviation) no longer false-trigger route_deviation
+    assert anomaly_detector.score(0.6) < 1.0
+    assert anomaly_detector.score(1.5) >= 2.0
+    assert anomaly_detector.long_stop_threshold_min(fri_morning) == 5.0
+    assert anomaly_detector.long_stop_threshold_min(sun_morning) > 5.0
+    assert anomaly_detector.long_stop_threshold_min(sun_morning, raining=True) > anomaly_detector.long_stop_threshold_min(sun_morning)
+
+    # Gridlock crawl (~2.0 km/h moving incrementally along route) does not trigger long_stop
+    with SessionLocal() as db:
+        db.execute(update(Rider).where(Rider.is_simulated.is_(True)).values(is_online=False))
+        db.commit()
+    client.post("/api/rider/online", headers=rider_h, json={"is_online": True, **GULSHAN})
+    trip = client.post("/api/trips", headers=user_h, json={"pickup": GULSHAN, "drop": DHANMONDI, "vehicle_type": "bike"}).json()
+    trip_id = trip["id"]
+    client.post(f"/api/rider/offers/{trip_id}/accept", headers=rider_h)
+    client.post(f"/api/rider/trips/{trip_id}/start", headers=rider_h)
+    with SessionLocal() as db:
+        t = db.get(Trip, trip_id)
+        t.started_at = t.started_at - timedelta(minutes=3.5)
+        db.commit()
+    # 3.5-min slow crawl at 2 km/h should NOT create a long_stop alert
+    client.post("/api/rider/location", headers=rider_h, json={"lat": 23.7795, "lng": 90.4130, "speed_kmh": 2.0})
+    with SessionLocal() as db:
+        types = set(db.scalars(select(SafetyAlert.alert_type).where(SafetyAlert.trip_id == trip_id)))
+    assert "long_stop" not in types
+    client.post("/api/rider/location", headers=rider_h, json={**DHANMONDI, "speed_kmh": 20})
+    with SessionLocal() as db:
+        t = db.get(Trip, trip_id)
+        t.started_at = t.started_at - timedelta(minutes=2)
+        db.commit()
+    assert client.post(f"/api/rider/trips/{trip_id}/complete", headers=rider_h).status_code == 200
+    assert client.post(f"/api/rider/trips/{trip_id}/collect", headers=rider_h).status_code == 200
 
 
 

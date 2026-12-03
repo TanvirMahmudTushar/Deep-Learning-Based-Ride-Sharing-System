@@ -19,6 +19,7 @@ from app.realtime import ADMINS, emit
 from app.services import alerts, cancel_fees, matching, payments, pricing
 from app.services.predictors import eta_predictor
 from app.services.routing import get_route
+from app.services.weather import is_raining
 from app.services.zones import describe_point, nearest_zone
 
 
@@ -163,7 +164,7 @@ def accept(db: Session, trip: Trip, rider: Rider) -> Trip:
     )
     approach = get_route(rider_point, (trip.pickup_lat, trip.pickup_lng))
     trip.approach = approach.points
-    trip.pickup_eta_min = eta_predictor.predict_eta(approach.distance_km, trip.vehicle_type_requested, now)
+    trip.pickup_eta_min = eta_predictor.predict_eta(approach.distance_km, trip.vehicle_type_requested, now, raining=is_raining(db))
     db.flush()
     db.refresh(trip, ["rider"])
     vehicle = f"{rider.vehicle.model} · {rider.vehicle.plate_no}" if rider.vehicle else "your rider"

@@ -14,6 +14,7 @@ from app.models import PassengerRating, Rating, Rider, SafetyAlert, Trip, Vehicl
 from app.services import cancel_fees
 from app.services.predictors import eta_predictor
 from app.services.routing import DETOUR_FACTOR
+from app.services.weather import is_raining
 
 def iso_utc(d: datetime | None) -> str | None:
     """Stored datetimes are naive UTC; send them with an explicit offset so browsers parse them correctly."""
@@ -402,7 +403,7 @@ def rider_public(db: Session, rider: Rider, vehicle: Vehicle | None = None) -> R
     )
 
 
-def live_eta_min(trip: Trip) -> float | None:
+def live_eta_min(trip: Trip, db: Session | None = None) -> float | None:
     """Minutes from the rider's latest position to the next stop. Worked out on each request, so it
     updates as the rider moves; the stored ETAs stay as they were for measuring model accuracy."""
     rider = trip.rider
@@ -415,7 +416,8 @@ def live_eta_min(trip: Trip) -> float | None:
     else:
         return None
     km = haversine_km((rider.current_lat, rider.current_lng), target) * DETOUR_FACTOR
-    return round(eta_predictor.predict_eta(km, trip.vehicle_type_requested, utcnow()), 1)
+    raining = is_raining(db) if db is not None else False
+    return round(eta_predictor.predict_eta(km, trip.vehicle_type_requested, utcnow(), raining=raining), 1)
 
 
 def trip_out(db: Session, trip: Trip, include_route: bool = True, for_rider: bool = False) -> TripOut:
@@ -480,7 +482,7 @@ def trip_out(db: Session, trip: Trip, include_route: bool = True, for_rider: boo
         cancel_fee_status=None if for_rider else trip.cancel_fee_status,
         free_cancel_until=None if for_rider else cancel_fees.free_cancel_until(trip),
         late_cancel_fee=None if for_rider or trip.status != "accepted" else cancel_fees.fee_for(db, trip.vehicle_type_requested),
-        live_eta_min=live_eta_min(trip),
+        live_eta_min=live_eta_min(trip, db),
         rider_late=not for_rider and cancel_fees.rider_is_late(trip),
     )
 
