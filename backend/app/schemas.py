@@ -298,12 +298,18 @@ class PassengerRateIn(BaseModel):
     comment: str = Field(default="", max_length=300)
 
 
+class TollIn(BaseModel):
+    toll_fee: float = Field(default=0.0, ge=0, le=500)
+    toll_note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] = ""
+
+
 class PaymentOut(BaseModel):
     method: str
     amount: float
     status: str
     commission: float | None
     rider_earning: float | None
+    toll_fee: float = 0.0
     collected_at: UTCDateTime | None
 
 
@@ -351,6 +357,9 @@ class TripOut(BaseModel):
     completed_at: UTCDateTime | None
     # Earlier late-cancellation fees (positive) or credits (negative) on this ride.
     fee_adjustment: float | None = None
+    # Itemized bridge/flyover toll paid by rider and reimbursed in cash.
+    toll_fee: float = 0.0
+    toll_note: str | None = None
     # This trip's own late-cancellation fee, if the passenger cancelled late. Hidden from riders.
     cancel_fee: float | None = None
     cancel_fee_status: str | None = None
@@ -463,6 +472,7 @@ def trip_out(db: Session, trip: Trip, include_route: bool = True, for_rider: boo
                 status=trip.payment.status,
                 commission=trip.payment.commission if for_rider else None,
                 rider_earning=trip.payment.rider_earning if for_rider else None,
+                toll_fee=float(trip.payment.toll_fee if trip.payment.toll_fee is not None else (trip.toll_fee or 0)),
                 collected_at=trip.payment.collected_at,
             )
             if trip.payment
@@ -481,6 +491,8 @@ def trip_out(db: Session, trip: Trip, include_route: bool = True, for_rider: boo
         started_at=trip.started_at,
         completed_at=trip.completed_at,
         fee_adjustment=trip.fee_adjustment,
+        toll_fee=round(float(trip.toll_fee or 0), 2),
+        toll_note=(trip.toll_note or "").strip() or None,
         cancel_fee=None if for_rider else trip.cancel_fee,
         cancel_fee_status=None if for_rider else trip.cancel_fee_status,
         free_cancel_until=None if for_rider else cancel_fees.free_cancel_until(trip),
@@ -666,6 +678,8 @@ class OpenPaymentOut(BaseModel):
     method: str
     created_at: UTCDateTime | None
     collected_at: UTCDateTime | None
+    toll_fee: float = 0.0
+    toll_note: str | None = None
     pickup_address: str
     drop_address: str
     vehicle_type: str

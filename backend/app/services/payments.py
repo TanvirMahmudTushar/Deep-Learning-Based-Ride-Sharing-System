@@ -14,6 +14,9 @@ from app.db import utcnow
 from app.models import Payment, PricingRule, SafetyAlert, Settlement, Trip
 
 
+MAX_TOLL_FEE_BDT = 500.0
+
+
 def commission_pct_for(db: Session, vehicle_type: str) -> float:
     pct = db.scalar(select(PricingRule.commission_pct).where(PricingRule.vehicle_type == vehicle_type))
     return float(pct) if pct is not None else settings.default_commission_pct
@@ -25,19 +28,48 @@ def create_for_trip(db: Session, trip: Trip) -> Payment:
     fare_commission = round(fare * pct / 100)
     # Earlier late-cancellation fees (or credits) ride along in the cash. The platform keeps the fees
     # and absorbs the credits, so they change the commission, never the rider's earning.
+    # Itemized Dhaka bridge/flyover tolls pass through 100% to the rider (0% platform commission).
     adjustment = float(trip.fee_adjustment or 0)
+    toll = round(float(trip.toll_fee or 0), 2)
     payment = Payment(
         trip_id=trip.id,
         rider_id=trip.rider_id,
         method="cash",
-        amount=fare + adjustment,
+        amount=round(fare + adjustment + toll, 2),
         commission_pct=pct,
         commission=fare_commission + adjustment,
-        rider_earning=fare - fare_commission,
+        rider_earning=round((fare - fare_commission) + toll, 2),
+        toll_fee=toll,
     )
+    trip.payment = payment
     db.add(payment)
     db.flush()
     return payment
+
+
+def apply_toll(trip: Trip, toll_fee: float, toll_note: str = "") -> None:
+    """Update itemized toll on trip and, when still pending, recompute its Payment totals."""
+    clean_toll = round(float(toll_fee), 2)
+    if clean_toll < 0 or clean_toll > MAX_TOLL_FEE_BDT:
+        raise ValueError(f"Toll fee must be between ৳0 and ৳{MAX_TOLL_FEE_BDT:.0f}")
+    clean_note = toll_note.strip()[:120] or None if clean_toll > 0 else None
+
+    if trip.payment is not None and trip.payment.status != "pending":
+        if round(float(trip.toll_fee or 0), 2) != clean_toll or (trip.toll_note or None) != clean_note:
+            raise ValueError("Cannot change toll after payment is collected or disputed")
+        return
+
+    trip.toll_fee = clean_toll if clean_toll > 0 else None
+    trip.toll_note = clean_note
+    if trip.payment is not None:
+        p = trip.payment
+        fare = float(trip.fare_final if trip.fare_final is not None else trip.fare_estimate)
+        fare_commission = round(fare * float(p.commission_pct) / 100)
+        adjustment = float(trip.fee_adjustment or 0)
+        p.toll_fee = clean_toll
+        p.amount = round(fare + adjustment + clean_toll, 2)
+        p.commission = fare_commission + adjustment
+        p.rider_earning = round((fare - fare_commission) + clean_toll, 2)
 
 
 def mark_collected(payment: Payment) -> Payment:

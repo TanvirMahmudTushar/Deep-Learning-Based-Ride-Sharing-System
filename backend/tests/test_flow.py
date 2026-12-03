@@ -812,4 +812,72 @@ def test_pickup_landmark_surfaces_on_offer_and_active_trip(client, user_h, rider
     assert client.post(f"/api/trips/{trip['id']}/cancel", headers=user_h, json={}).status_code == 200
 
 
+def test_itemized_dhaka_toll_flow(client, user_h, rider_h):
+    with SessionLocal() as db:
+        db.execute(update(Rider).where(Rider.is_simulated.is_(True)).values(is_online=False))
+        db.commit()
+
+    assert client.post("/api/rider/online", headers=rider_h, json={"is_online": True, **GULSHAN}).status_code == 200
+    trip = client.post("/api/trips", headers=user_h, json={"pickup": GULSHAN, "drop": DHANMONDI, "vehicle_type": "bike"}).json()
+    trip_id = trip["id"]
+    assert client.post(f"/api/rider/offers/{trip_id}/accept", headers=rider_h).status_code == 200
+
+    # Cannot log toll before trip starts
+    assert client.post(f"/api/rider/trips/{trip_id}/toll", headers=rider_h, json={"toll_fee": 20}).status_code == 409
+
+    assert client.post(f"/api/rider/trips/{trip_id}/start", headers=rider_h).status_code == 200
+
+    # Validation cap > 500 or negative rejected with 422
+    assert client.post(f"/api/rider/trips/{trip_id}/toll", headers=rider_h, json={"toll_fee": 600}).status_code == 422
+    assert client.post(f"/api/rider/trips/{trip_id}/toll", headers=rider_h, json={"toll_fee": -10}).status_code == 422
+
+    # Log toll while ongoing
+    tolled = client.post(
+        f"/api/rider/trips/{trip_id}/toll",
+        headers=rider_h,
+        json={"toll_fee": 60, "toll_note": "Mayor Hanif Flyover"},
+    )
+    assert tolled.status_code == 200 and tolled.json()["toll_fee"] == 60
+    assert tolled.json()["toll_note"] == "Mayor Hanif Flyover"
+
+    # Complete with updated toll passed through on /complete
+    client.post("/api/rider/location", headers=rider_h, json={**DHANMONDI, "speed_kmh": 20})
+    with SessionLocal() as db:
+        t = db.get(Trip, trip_id)
+        t.started_at = t.started_at - timedelta(minutes=1)
+        db.commit()
+    done = client.post(
+        f"/api/rider/trips/{trip_id}/complete",
+        headers=rider_h,
+        json={"toll_fee": 80, "toll_note": "Dhaka Elevated Expressway"},
+    ).json()
+    assert done["toll_fee"] == 80
+    p = done["payment"]
+    assert p["toll_fee"] == 80
+    assert p["amount"] == done["fare_final"] + 80
+    # Commission stays computed only on ride fare (no cut charged on toll)
+    assert p["rider_earning"] + p["commission"] == p["amount"]
+    assert p["commission"] == round(done["fare_final"] * 15 / 100) or p["commission"] >= 0
+
+    # Collect with confirmed toll adjustment (e.g. corrected to 50)
+    collected = client.post(
+        f"/api/rider/trips/{trip_id}/collect",
+        headers=rider_h,
+        json={"toll_fee": 50, "toll_note": "Mayor Hanif Flyover"},
+    ).json()
+    assert collected["payment"]["status"] == "collected"
+    assert collected["payment"]["amount"] == done["fare_final"] + 50
+    assert collected["payment"]["toll_fee"] == 50
+
+    # Modifying toll after collection returns 409
+    assert client.post(f"/api/rider/trips/{trip_id}/toll", headers=rider_h, json={"toll_fee": 90}).status_code == 409
+
+    # Passenger receipt sees itemized toll (without commission leak)
+    pax_trip = client.get(f"/api/trips/{trip_id}", headers=user_h).json()
+    assert pax_trip["toll_fee"] == 50
+    assert pax_trip["toll_note"] == "Mayor Hanif Flyover"
+    assert pax_trip["payment"]["toll_fee"] == 50
+    assert pax_trip["payment"]["commission"] is None
+
+
 

@@ -162,8 +162,9 @@ export function EarningsPanel() {
               </div>
               <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
                 <VehicleTag type={p.vehicle_type} label={riderVehicleLabel(p.vehicle_type, lang)} className="text-xs" />
-                <span className="tabular-nums">
-                  {tx("Fare", "ভাড়া")} {formatTaka(p.amount)} − {p.commission_pct}% ={" "}
+                <span className="tabular-nums text-right">
+                  {tx("Fare", "ভাড়া")} {formatTaka(p.amount - (p.toll_fee ?? 0))}
+                  {(p.toll_fee ?? 0) > 0 ? ` + ${tx("Toll", "টোল")} ${formatTaka(p.toll_fee)}` : ""} − {p.commission_pct}% ={" "}
                   <span className="font-medium text-foreground">{formatTaka(p.rider_earning)}</span>
                 </span>
               </div>

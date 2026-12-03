@@ -136,6 +136,9 @@ class Trip(Base):
     fee_settled_by: Mapped[str | None] = mapped_column(String(36))  # the later ride carrying this fee
     # On a later ride: earlier fees (positive) or credits (negative) added to what the passenger pays.
     fee_adjustment: Mapped[float | None] = mapped_column(Float)
+    # Itemized Dhaka bridge/flyover toll paid by the rider and reimbursed 100% in cash.
+    toll_fee: Mapped[float | None] = mapped_column(Float)
+    toll_note: Mapped[str | None] = mapped_column(String(120))
 
     # Matching state: the rider currently being offered this trip.
     offered_rider_id: Mapped[str | None] = mapped_column(ForeignKey("riders.id"))
@@ -418,6 +421,7 @@ class Payment(Base):
     commission_pct: Mapped[float] = mapped_column(Float)
     commission: Mapped[float] = mapped_column(Float)
     rider_earning: Mapped[float] = mapped_column(Float)
+    toll_fee: Mapped[float | None] = mapped_column(Float)
     status: Mapped[str] = mapped_column(String(10), default="pending")  # pending, collected, disputed, waived
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     collected_at: Mapped[datetime | None] = mapped_column(DateTime)

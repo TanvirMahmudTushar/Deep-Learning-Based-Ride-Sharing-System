@@ -110,6 +110,7 @@ export interface TripPayment {
   /** Only present for the rider. */
   commission: number | null;
   rider_earning: number | null;
+  toll_fee?: number;
   collected_at: string | null;
 }
 
@@ -158,6 +159,8 @@ export interface Trip {
   completed_at: string | null;
   /** Earlier late-cancellation fees (positive) or credits (negative) on this ride. */
   fee_adjustment?: number | null;
+  toll_fee?: number;
+  toll_note?: string | null;
   /** This trip's own late-cancellation fee, if the passenger cancelled late. */
   cancel_fee?: number | null;
   cancel_fee_status?: "owed" | "paid" | "waived" | "credited" | "credit_used" | null;
@@ -650,6 +653,8 @@ export interface PaymentRow {
   commission: number;
   commission_pct: number;
   rider_earning: number;
+  toll_fee?: number;
+  toll_note?: string | null;
   status: "pending" | "collected" | "disputed" | "waived";
   method: string;
   created_at: string | null;

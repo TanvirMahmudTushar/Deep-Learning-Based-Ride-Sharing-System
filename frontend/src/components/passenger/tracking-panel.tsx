@@ -73,9 +73,11 @@ function Steps({ trip }: { trip: Trip }) {
 }
 
 function TripSummary({ trip }: { trip: Trip }) {
-  // What the passenger hands over in cash: the fare plus any earlier fee (or minus a credit).
+  // What the passenger hands over in cash: fare + earlier adjustment + any bridge/flyover toll.
   const adjustment = trip.status === "cancelled" ? 0 : (trip.fee_adjustment ?? 0);
+  const toll = trip.status === "cancelled" ? 0 : (trip.payment?.toll_fee ?? trip.toll_fee ?? 0);
   const fare = trip.fare_final ?? trip.fare_estimate;
+  const totalCash = trip.payment?.amount ?? Math.max(0, fare + adjustment + toll);
   return (
     <div className="space-y-2 text-sm">
       <div className="flex gap-3">
@@ -96,9 +98,14 @@ function TripSummary({ trip }: { trip: Trip }) {
       <div className="flex justify-between border-t pt-2">
         <VehicleTag type={trip.vehicle_type} />
         <span className="tabular-nums">
-          {formatKm(trip.distance_km)} · <span className="font-semibold">{formatTaka(Math.max(0, fare + adjustment))}</span>
+          {formatKm(trip.distance_km)} · <span className="font-semibold">{formatTaka(totalCash)}</span>
         </span>
       </div>
+      {toll > 0 && (
+        <p className="text-xs text-muted-foreground">
+          Includes {formatTaka(toll)} toll/bridge fee{trip.toll_note ? ` (${trip.toll_note})` : ""}.
+        </p>
+      )}
       {adjustment !== 0 && (
         <p className="text-xs text-muted-foreground">
           {adjustment > 0
@@ -343,6 +350,14 @@ export function FinishedPanel({ trip, onDone }: { trip: Trip; onDone: () => void
         <div className="rounded-lg bg-muted/50 p-3">
           <div className="mb-2 text-xs font-medium text-muted-foreground">Receipt</div>
           <FareBreakdownView breakdown={trip.fare_breakdown} />
+          {(trip.payment?.toll_fee ?? trip.toll_fee ?? 0) > 0 && (
+            <div className="mt-1.5 flex justify-between gap-3 text-sm">
+              <span className="text-muted-foreground">
+                Toll / bridge fee{trip.toll_note ? ` (${trip.toll_note})` : ""}
+              </span>
+              <span className="tabular-nums">+{formatTaka(trip.payment?.toll_fee ?? trip.toll_fee)}</span>
+            </div>
+          )}
           {!!trip.fee_adjustment && (
             <div className="mt-1.5 flex justify-between gap-3 text-sm">
               <span className="text-muted-foreground">{trip.fee_adjustment > 0 ? "Late-cancellation fee from an earlier ride" : "Credit from an earlier ride"}</span>

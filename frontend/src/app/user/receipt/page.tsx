@@ -26,6 +26,7 @@ function Row({ label, value }: { label: string; value: string }) {
 
 function Receipt({ trip }: { trip: Trip }) {
   const adjustment = trip.fee_adjustment ?? 0;
+  const toll = trip.payment?.toll_fee ?? trip.toll_fee ?? 0;
   const fare = trip.fare_final ?? trip.fare_estimate;
   return (
     <article className="space-y-6 rounded-xl border bg-card p-6 print:border-gray-300 print:bg-white print:text-black">
@@ -51,12 +52,15 @@ function Receipt({ trip }: { trip: Trip }) {
 
       <div className="space-y-2 border-t pt-4 print:border-gray-300">
         {trip.fare_breakdown ? <FareBreakdownView breakdown={trip.fare_breakdown} /> : <Row label="Fare" value={formatTaka(fare)} />}
+        {toll > 0 && (
+          <Row label={trip.toll_note ? `Toll / bridge fee (${trip.toll_note})` : "Toll / bridge fee"} value={`+${formatTaka(toll)}`} />
+        )}
         {adjustment !== 0 && (
           <Row label={adjustment > 0 ? "Late-cancellation fee from an earlier ride" : "Credit from an earlier ride"} value={`${adjustment > 0 ? "+" : "−"}${formatTaka(Math.abs(adjustment))}`} />
         )}
         <div className="flex justify-between border-t pt-2 text-base font-semibold print:border-gray-300">
           <span>Total</span>
-          <span className="tabular-nums">{formatTaka(trip.payment?.amount ?? fare + adjustment)}</span>
+          <span className="tabular-nums">{formatTaka(trip.payment?.amount ?? fare + adjustment + toll)}</span>
         </div>
         {trip.payment && <p className="text-sm text-muted-foreground print:text-gray-600">{PAYMENT_LABEL[trip.payment.status] ?? trip.payment.status}</p>}
       </div>

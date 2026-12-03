@@ -144,6 +144,14 @@ function Body({ trip, onChanged }: { trip: Trip; onChanged: () => void }) {
           ) : (
             <p className="text-sm">{formatTaka(trip.fare_final ?? trip.fare_estimate)}</p>
           )}
+          {(trip.payment?.toll_fee ?? trip.toll_fee ?? 0) > 0 && (
+            <p className="flex justify-between gap-3 text-sm">
+              <span className="text-muted-foreground">
+                Toll / bridge fee{trip.toll_note ? ` (${trip.toll_note})` : ""}
+              </span>
+              <span className="tabular-nums">+{formatTaka(trip.payment?.toll_fee ?? trip.toll_fee)}</span>
+            </p>
+          )}
           {!!trip.fee_adjustment && (
             <p className="flex justify-between gap-3 text-sm">
               <span className="text-muted-foreground">{trip.fee_adjustment > 0 ? "Earlier late-cancellation fee" : "Credit"}</span>

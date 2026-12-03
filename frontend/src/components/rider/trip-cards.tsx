@@ -26,6 +26,13 @@ import type { LatLng, Offer, RiderMe, Trip } from "@/lib/types";
 const OFFER_SECONDS = 30;
 /** Start/complete further than this from the pickup/drop-off asks for a second tap. */
 const FAR_KM = 0.3;
+const MAX_TOLL_BDT = 500;
+
+const DHAKA_TOLL_PRESETS: { label: string; bn: string; note: string; feeByVehicle: Record<"bike" | "cng" | "car", number> }[] = [
+  { label: "Mayor Hanif Flyover", bn: "মেয়র হানিফ ফ্লাইওভার", note: "Mayor Hanif Flyover", feeByVehicle: { bike: 10, cng: 25, car: 60 } },
+  { label: "Elevated Expressway", bn: "এলিভেটেড এক্সপ্রেসওয়ে", note: "Dhaka Elevated Expressway", feeByVehicle: { bike: 0, cng: 0, car: 80 } },
+  { label: "Padma / Bridge Toll", bn: "সেতু টোল", note: "Bridge toll", feeByVehicle: { bike: 30, cng: 80, car: 120 } },
+];
 
 function useNow(intervalMs: number) {
   const [now, setNow] = useState(() => Date.now());
@@ -277,6 +284,10 @@ export function ActiveTripCard({
   const [safetyKind, setSafetyKind] = useState<"rider_sos" | "traffic_stop_checkin">("rider_sos");
   const [safetyNote, setSafetyNote] = useState("");
   const [safetyBusy, setSafetyBusy] = useState(false);
+  const [tollOpen, setTollOpen] = useState(false);
+  const [tollFeeInput, setTollFeeInput] = useState(() => (trip.toll_fee ? String(trip.toll_fee) : ""));
+  const [tollNoteInput, setTollNoteInput] = useState(() => trip.toll_note ?? "");
+  const [tollBusy, setTollBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   // Status steps:
@@ -296,8 +307,37 @@ export function ActiveTripCard({
     setConfirmFar(false);
     setCancelOpen(false);
     setSafetyOpen(false);
+    setTollOpen(false);
+    setTollFeeInput(trip.toll_fee ? String(trip.toll_fee) : "");
+    setTollNoteInput(trip.toll_note ?? "");
     setActionError(null);
-  }, [trip.id, trip.status, stage]);
+  }, [trip.id, trip.status, stage, trip.toll_fee, trip.toll_note]);
+
+  function parsedToll(): { valid: boolean; fee: number; note: string } {
+    const raw = tollFeeInput.trim();
+    if (!raw) return { valid: true, fee: 0, note: "" };
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 0 || n > MAX_TOLL_BDT) return { valid: false, fee: 0, note: "" };
+    return { valid: true, fee: Math.round(n * 100) / 100, note: tollNoteInput.trim() };
+  }
+
+  async function saveTollOnly() {
+    const parsed = parsedToll();
+    if (!parsed.valid) {
+      toast.error(isBn ? `টোল ৳0 থেকে ৳${MAX_TOLL_BDT} এর মধ্যে হতে হবে` : `Toll fee must be between ৳0 and ৳${MAX_TOLL_BDT}`);
+      return;
+    }
+    setTollBusy(true);
+    const ok = await run(
+      () => api(`/api/rider/trips/${trip.id}/toll`, { json: { toll_fee: parsed.fee, toll_note: parsed.note } }),
+      parsed.fee > 0 ? tx("Toll saved to trip total", "ট্রিপের মোটে টোল যোগ হয়েছে") : tx("Toll cleared", "টোল মুছে ফেলা হয়েছে"),
+    );
+    setTollBusy(false);
+    if (ok) {
+      setTollOpen(false);
+      onChanged();
+    }
+  }
 
   async function submitSafety() {
     setSafetyBusy(true);
@@ -358,7 +398,18 @@ export function ActiveTripCard({
     } else if (stage === "at_pickup") {
       void act("start", tx("Trip started. Heading to destination.", "ট্রিপ শুরু হয়েছে। গন্তব্যের দিকে এগিয়ে যান।"));
     } else if (stage === "ongoing") {
-      void act("complete", tx("Trip completed. Collect the cash.", "ট্রিপ সম্পন্ন হয়েছে। নগদ অর্থ বুঝে নিন।"));
+      const parsed = parsedToll();
+      if (!parsed.valid) {
+        toast.error(isBn ? `টোল ৳0 থেকে ৳${MAX_TOLL_BDT} এর মধ্যে হতে হবে` : `Toll fee must be between ৳0 and ৳${MAX_TOLL_BDT}`);
+        setConfirmFar(false);
+        return;
+      }
+      const changed = parsed.fee !== (trip.toll_fee ?? 0) || (parsed.fee > 0 && parsed.note !== (trip.toll_note ?? ""));
+      void act(
+        "complete",
+        tx("Trip completed. Collect the cash.", "ট্রিপ সম্পন্ন হয়েছে। নগদ অর্থ বুঝে নিন।"),
+        changed ? { toll_fee: parsed.fee, toll_note: parsed.note } : undefined,
+      );
     }
   }
 
@@ -428,13 +479,22 @@ export function ActiveTripCard({
         />
         <span className="text-right">
           <span className="block font-semibold tabular-nums text-base">
-            {formatTaka(Math.max(0, trip.fare_estimate + (trip.fee_adjustment ?? 0)))} {tx("cash", "নগদ")}
+            {formatTaka(Math.max(0, trip.fare_estimate + (trip.fee_adjustment ?? 0) + (trip.toll_fee ?? 0)))} {tx("cash", "নগদ")}
           </span>
-          {!!trip.fee_adjustment && (
+          {(!!trip.fee_adjustment || !!(trip.toll_fee ?? 0)) && (
             <span className="block text-xs text-muted-foreground">
-              {trip.fee_adjustment > 0
-                ? `${tx("incl.", "সহ")} ${formatTaka(trip.fee_adjustment)} ${tx("earlier fee", "পূর্ববর্তী ফি")}`
-                : `${tx("after", "বাদে")} ${formatTaka(-trip.fee_adjustment)} ${tx("credit", "ক্রেডিট")}`}
+              {[
+                trip.fee_adjustment
+                  ? trip.fee_adjustment > 0
+                    ? `${tx("incl.", "সহ")} ${formatTaka(trip.fee_adjustment)} ${tx("earlier fee", "পূর্ববর্তী ফি")}`
+                    : `${tx("after", "বাদে")} ${formatTaka(-trip.fee_adjustment)} ${tx("credit", "ক্রেডিট")}`
+                  : null,
+                (trip.toll_fee ?? 0) > 0
+                  ? `${tx("incl.", "সহ")} ${formatTaka(trip.toll_fee)} ${tx("toll", "টোল")}`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </span>
           )}
         </span>
@@ -574,6 +634,100 @@ export function ActiveTripCard({
       </div>
 
       <TripChat basePath={`/api/rider/trips/${trip.id}`} otherName={trip.passenger_name.split(" ")[0]} canSend />
+
+      {stage === "ongoing" && (
+        <div className="space-y-2.5 rounded-xl border p-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold">
+                {tx("Bridge / Flyover Toll", "সেতু / ফ্লাইওভার টোল")}
+                {(trip.toll_fee ?? 0) > 0 && (
+                  <span className="ml-1.5 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-300 tabular-nums">
+                    +{formatTaka(trip.toll_fee)}
+                  </span>
+                )}
+              </div>
+              <div className="truncate text-[11px] text-muted-foreground">
+                {(trip.toll_fee ?? 0) > 0
+                  ? `${trip.toll_note || tx("Added to passenger cash total", "যাত্রীর মোট বিলে যুক্ত")} (0% ${tx("cut", "ফি")})`
+                  : tx("Log pass-through Dhaka toll before completing ride", "ট্রিপ শেষের আগে ফ্লাইওভার/সেতু টোল যুক্ত করুন")}
+              </div>
+            </div>
+            <Button type="button" size="sm" variant="outline" className="h-8 shrink-0 text-xs" onClick={() => setTollOpen((v) => !v)}>
+              {tollOpen ? tx("Hide", "লুকান") : (trip.toll_fee ?? 0) > 0 ? tx("Edit", "বদলান") : tx("Add Toll", "টোল যোগ")}
+            </Button>
+          </div>
+          {tollOpen && (
+            <div className="space-y-2.5 border-t pt-2.5">
+              <div className="flex flex-wrap gap-1.5">
+                {DHAKA_TOLL_PRESETS.filter((p) => p.feeByVehicle[trip.vehicle_type] > 0).map((preset) => {
+                  const amount = preset.feeByVehicle[trip.vehicle_type];
+                  return (
+                    <button
+                      key={preset.note}
+                      type="button"
+                      onClick={() => {
+                        setTollFeeInput(String(amount));
+                        setTollNoteInput(preset.note);
+                      }}
+                      className="rounded-full border bg-muted/40 px-2.5 py-1 text-[11px] font-medium hover:bg-muted"
+                    >
+                      {isBn ? preset.bn : preset.label} · {formatTaka(amount)}
+                    </button>
+                  );
+                })}
+                {(tollFeeInput || (trip.toll_fee ?? 0) > 0) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTollFeeInput("0");
+                      setTollNoteInput("");
+                    }}
+                    className="rounded-full border px-2.5 py-1 text-[11px] text-muted-foreground hover:text-foreground"
+                  >
+                    {tx("Clear (৳0)", "মুছুন (৳0)")}
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <div className="space-y-1">
+                  <Label htmlFor="active-toll-amount" className="text-[11px]">
+                    {tx("Amount (৳)", "পরিমাণ (৳)")}
+                  </Label>
+                  <Input
+                    id="active-toll-amount"
+                    type="number"
+                    min={0}
+                    max={MAX_TOLL_BDT}
+                    step="1"
+                    value={tollFeeInput}
+                    onChange={(e) => setTollFeeInput(e.target.value)}
+                    placeholder="0"
+                    className="h-9 text-sm tabular-nums"
+                  />
+                </div>
+                <div className="col-span-2 space-y-1">
+                  <Label htmlFor="active-toll-note" className="text-[11px]">
+                    {tx("Bridge / flyover note", "ফ্লাইওভার / সেতুর নাম")}
+                  </Label>
+                  <Input
+                    id="active-toll-note"
+                    value={tollNoteInput}
+                    onChange={(e) => setTollNoteInput(e.target.value)}
+                    maxLength={120}
+                    placeholder={tx("e.g. Mayor Hanif Flyover", "যেমন: মেয়র হানিফ ফ্লাইওভার")}
+                    className="h-9 text-xs"
+                  />
+                </div>
+              </div>
+              <Button type="button" size="sm" className="h-9 w-full" disabled={tollBusy} onClick={() => void saveTollOnly()}>
+                {tollBusy && <Loader2 className="size-3.5 animate-spin" />}
+                {tx("Save Toll", "টোল সংরক্ষণ করুন")}
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
 
       {trip.has_alert && (
         <Alert variant="destructive">
@@ -776,44 +930,123 @@ export function ActiveTripCard({
 
 export function CollectCard({ trip, onDone }: { trip: Trip; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
-  const { isBn, tx } = useRiderLang();
+  const [editingToll, setEditingToll] = useState(false);
   const p = trip.payment!;
+  const initialToll = p.toll_fee ?? trip.toll_fee ?? 0;
+  const [tollAmount, setTollAmount] = useState(() => (initialToll > 0 ? String(initialToll) : ""));
+  const [tollNote, setTollNote] = useState(() => trip.toll_note ?? "");
+  const { isBn, tx } = useRiderLang();
+
+  const parsedDraft = Number(tollAmount.trim() || "0");
+  const draftToll = editingToll && Number.isFinite(parsedDraft) && parsedDraft >= 0 && parsedDraft <= MAX_TOLL_BDT ? Math.round(parsedDraft * 100) / 100 : initialToll;
+  const totalCash = Math.max(0, p.amount - initialToll + draftToll);
+  const totalEarning = Math.max(0, (p.rider_earning ?? 0) - initialToll + draftToll);
+  const baseFare = Math.max(0, p.amount - initialToll - (trip.fee_adjustment ?? 0));
+
   return (
     <div className="space-y-3 rounded-xl border border-emerald-400/40 bg-emerald-400/5 p-4">
-      <div className="flex items-center gap-2 font-medium">
-        <Banknote className="size-5 text-emerald-300" />{" "}
-        {isBn ? `${trip.passenger_name}-এর কাছ থেকে নগদ বুঝে নিন` : `Collect cash from ${trip.passenger_name}`}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2 font-medium">
+          <Banknote className="size-5 shrink-0 text-emerald-300" />
+          <span className="truncate">
+            {isBn ? `${trip.passenger_name}-এর কাছ থেকে নগদ বুঝে নিন` : `Collect cash from ${trip.passenger_name}`}
+          </span>
+        </div>
+        <Button type="button" size="sm" variant="ghost" className="h-7 shrink-0 px-2 text-xs" onClick={() => setEditingToll((v) => !v)}>
+          {editingToll ? tx("Done", "ঠিক আছে") : initialToll > 0 ? tx("Edit toll", "টোল বদলান") : tx("+ Toll", "+ টোল")}
+        </Button>
       </div>
-      <div className="text-3xl font-semibold tabular-nums">{formatTaka(p.amount)}</div>
+      <div className="text-3xl font-semibold tabular-nums">{formatTaka(totalCash)}</div>
+      <div className="space-y-1 rounded-lg bg-background/50 px-3 py-2 text-xs">
+        <div className="flex justify-between gap-2">
+          <span className="text-muted-foreground">{tx("Trip fare", "ট্রিপ ভাড়া")}</span>
+          <span className="tabular-nums">{formatTaka(baseFare)}</span>
+        </div>
+        {draftToll > 0 && (
+          <div className="flex justify-between gap-2">
+            <span className="min-w-0 truncate text-muted-foreground">
+              {tx("Toll", "টোল")}
+              {(editingToll ? tollNote.trim() : trip.toll_note) ? ` (${editingToll ? tollNote.trim() : trip.toll_note})` : ""}
+            </span>
+            <span className="shrink-0 font-medium tabular-nums">+{formatTaka(draftToll)}</span>
+          </div>
+        )}
+        {!!trip.fee_adjustment && (
+          <div className="flex justify-between gap-2">
+            <span className="text-muted-foreground">
+              {trip.fee_adjustment > 0 ? tx("Earlier cancel fee", "পূর্ববর্তী বাতিল ফি") : tx("Passenger credit", "যাত্রীর ক্রেডিট")}
+            </span>
+            <span className="tabular-nums">
+              {trip.fee_adjustment > 0 ? "+" : "−"}
+              {formatTaka(Math.abs(trip.fee_adjustment))}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {editingToll && (
+        <div className="space-y-2 rounded-lg border bg-background/70 p-2.5">
+          <div className="grid grid-cols-3 gap-2">
+            <div className="space-y-1">
+              <Label htmlFor="collect-toll-amount" className="text-[11px]">
+                {tx("Toll (৳)", "টোল (৳)")}
+              </Label>
+              <Input
+                id="collect-toll-amount"
+                type="number"
+                min={0}
+                max={MAX_TOLL_BDT}
+                step="1"
+                value={tollAmount}
+                onChange={(e) => setTollAmount(e.target.value)}
+                placeholder="0"
+                className="h-8 text-xs tabular-nums"
+              />
+            </div>
+            <div className="col-span-2 space-y-1">
+              <Label htmlFor="collect-toll-note" className="text-[11px]">
+                {tx("Bridge / flyover note", "সেতু / ফ্লাইওভার")}
+              </Label>
+              <Input
+                id="collect-toll-note"
+                value={tollNote}
+                onChange={(e) => setTollNote(e.target.value)}
+                maxLength={120}
+                placeholder={tx("e.g. Elevated Expressway", "যেমন: এলিভেটেড এক্সপ্রেসওয়ে")}
+                className="h-8 text-xs"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
       <p className="text-xs text-muted-foreground">
         {isBn
-          ? `আপনার আয় ${formatTaka(p.rider_earning)} · প্ল্যাটফর্ম কমিশন ${formatTaka(p.commission)} (পরে সমন্বয় হবে)`
-          : `Your earning ${formatTaka(p.rider_earning)} · platform commission ${formatTaka(p.commission)} (settled later)`}
+          ? `আপনার আয় ${formatTaka(totalEarning)} · প্ল্যাটফর্ম কমিশন ${formatTaka(p.commission)} (পরে সমন্বয় হবে)`
+          : `Your earning ${formatTaka(totalEarning)} · platform commission ${formatTaka(p.commission)} (settled later)`}
       </p>
-      {!!trip.fee_adjustment && (
-        <p className="text-xs text-muted-foreground">
-          {trip.fee_adjustment > 0
-            ? isBn
-              ? `যাত্রীর আগের ট্রিপের বিলম্বে বাতিল ফি ${formatTaka(trip.fee_adjustment)} যুক্ত আছে। এটি প্ল্যাটফর্ম পাবে।`
-              : `Includes a ${formatTaka(trip.fee_adjustment)} late-cancellation fee from the passenger's earlier ride. It goes to the platform, not your earning.`
-            : isBn
-              ? `যাত্রীর ${formatTaka(-trip.fee_adjustment)} ক্রেডিট ছিল। প্ল্যাটফর্ম এটি বহন করবে, আপনার আয় অপরিবর্তিত থাকবে।`
-              : `The passenger had a ${formatTaka(-trip.fee_adjustment)} credit. The platform covers it, so your earning is unchanged.`}
-        </p>
-      )}
       <motion.div whileTap={{ scale: 0.97 }} whileHover={{ y: -1 }} transition={SPRING_UI}>
         <Button
           type="button"
           className="h-12 w-full font-semibold text-base bg-emerald-500 text-emerald-950 hover:bg-emerald-400"
           disabled={busy}
           onClick={async () => {
+            if (editingToll && (!Number.isFinite(parsedDraft) || parsedDraft < 0 || parsedDraft > MAX_TOLL_BDT)) {
+              toast.error(isBn ? `টোল ৳0 থেকে ৳${MAX_TOLL_BDT} এর মধ্যে হতে হবে` : `Toll fee must be between ৳0 and ৳${MAX_TOLL_BDT}`);
+              return;
+            }
             setBusy(true);
-            await run(
-              () => api(`/api/rider/trips/${trip.id}/collect`, { method: "POST" }),
+            const hasChangedToll = editingToll && (draftToll !== initialToll || tollNote.trim() !== (trip.toll_note ?? ""));
+            const ok = await run(
+              () =>
+                api(
+                  `/api/rider/trips/${trip.id}/collect`,
+                  hasChangedToll ? { json: { toll_fee: draftToll, toll_note: tollNote.trim() } } : { method: "POST" },
+                ),
               tx("Cash confirmed", "নগদ গ্রহণ নিশ্চিত হয়েছে"),
             );
             setBusy(false);
-            onDone();
+            if (ok) onDone();
           }}
         >
           {busy ? <Loader2 className="animate-spin" /> : <Check className="mr-1.5 size-5" />}{" "}

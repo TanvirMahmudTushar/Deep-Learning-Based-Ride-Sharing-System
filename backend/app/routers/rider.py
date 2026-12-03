@@ -14,7 +14,7 @@ from app.db import local_day_start, utcnow
 from app.geo import haversine_km
 from app.models import DemandForecast, MatchScore, PassengerRating, Payment, Profile, Rider, Trip, Vehicle
 from app.routers.auth import phone_taken
-from app.schemas import PassengerRateIn, RiderCancelIn, RiderContactIn, RiderOnboardingVehicleIn, RiderSafetyIn, AutoDriveIn, LocationIn, MessageIn, OfferOut, OnlineIn, RiderMe, TripOut, iso_utc, live_eta_min, normalize_phone, rider_rating, trip_out, vehicle_out
+from app.schemas import PassengerRateIn, RiderCancelIn, RiderContactIn, RiderOnboardingVehicleIn, RiderSafetyIn, AutoDriveIn, LocationIn, MessageIn, OfferOut, OnlineIn, RiderMe, TollIn, TripOut, iso_utc, live_eta_min, normalize_phone, rider_rating, trip_out, vehicle_out
 from app.security import DB, CurrentRider, verify_password
 from app.realtime import ADMINS, emit
 from app.services import alerts, availability, demand, documents, messages, payments, pricing, weather
@@ -258,9 +258,30 @@ def start(trip_id: str, db: DB, rider: CurrentRider):
     return trip_out(db, trip, for_rider=True)
 
 
+@router.post("/trips/{trip_id}/toll", response_model=TripOut)
+def update_toll(trip_id: str, body: TollIn, db: DB, rider: CurrentRider):
+    trip = _assigned_trip(db, rider, trip_id)
+    if trip.status not in ("ongoing", "completed"):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Tolls can only be logged during or right after an ongoing trip")
+    try:
+        payments.apply_toll(trip, body.toll_fee, body.toll_note)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    emit(db, trip.user_id, "trip.updated", trip_id=trip.id, status=trip.status)
+    emit(db, ADMINS, "payments.changed")
+    db.commit()
+    return trip_out(db, trip, for_rider=True)
+
+
 @router.post("/trips/{trip_id}/complete", response_model=TripOut)
-def complete(trip_id: str, db: DB, rider: CurrentRider):
-    trip = trip_service.complete(db, _assigned_trip(db, rider, trip_id))
+def complete(trip_id: str, db: DB, rider: CurrentRider, body: TollIn | None = None):
+    trip = _assigned_trip(db, rider, trip_id)
+    if body is not None:
+        try:
+            payments.apply_toll(trip, body.toll_fee, body.toll_note)
+        except ValueError as exc:
+            raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    trip = trip_service.complete(db, trip)
     db.commit()
     return trip_out(db, trip, for_rider=True)
 
