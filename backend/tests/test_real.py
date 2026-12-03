@@ -315,7 +315,13 @@ def _create_completed_trip(client, user_h, rider_h):
     trip = client.post("/api/trips", headers=user_h, json={"pickup": GULSHAN, "drop": DHANMONDI, "vehicle_type": "bike"}).json()
     client.post(f"/api/rider/offers/{trip['id']}/accept", headers=rider_h)
     client.post(f"/api/rider/trips/{trip['id']}/start", headers=rider_h)
-    client.post(f"/api/rider/trips/{trip['id']}/complete", headers=rider_h)
+    client.post("/api/rider/location", headers=rider_h, json={**DHANMONDI, "speed_kmh": 25})
+    with SessionLocal() as db:
+        t = db.get(Trip, trip["id"])
+        t.started_at = t.started_at - timedelta(minutes=1)
+        db.commit()
+    done = client.post(f"/api/rider/trips/{trip['id']}/complete", headers=rider_h)
+    assert done.status_code == 200, done.text
     return trip
 
 

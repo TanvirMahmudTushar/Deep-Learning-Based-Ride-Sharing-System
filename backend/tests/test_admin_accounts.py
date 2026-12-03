@@ -147,6 +147,7 @@ def test_admin_accounts_includes_vehicle_change_and_block_filters(client, admin_
             "email": "block.filter.user@example.com",
             "phone": "+8801700000021",
             "password": "secret123",
+            "otp": "000000",
         },
     ).json()["profile"]
     rider_a_prof = client.post(
@@ -157,6 +158,7 @@ def test_admin_accounts_includes_vehicle_change_and_block_filters(client, admin_
             "phone": "+8801700000022",
             "password": "secret123",
             "role": "rider",
+            "otp": "000000",
             "license_no": "VC-FILTER-LIC-1",
             "vehicle_type": "bike",
             "plate_no": "DHAKA VC 11-1111",
@@ -171,6 +173,7 @@ def test_admin_accounts_includes_vehicle_change_and_block_filters(client, admin_
             "phone": "+8801700000023",
             "password": "secret123",
             "role": "rider",
+            "otp": "000000",
             "license_no": "BLK-FILTER-LIC-2",
             "vehicle_type": "bike",
             "plate_no": "DHAKA BLK 22-2222",
