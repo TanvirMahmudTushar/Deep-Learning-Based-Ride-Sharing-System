@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.db import utcnow
 from app.geo import haversine_km
 from app.models import PassengerRating, Rating, Rider, SafetyAlert, Trip, Vehicle
-from app.services import cancel_fees
+from app.services import cancel_fees, routing
 from app.services.predictors import eta_predictor
 from app.services.routing import DETOUR_FACTOR
 from app.services.weather import is_raining
@@ -313,6 +313,13 @@ class PaymentOut(BaseModel):
     collected_at: UTCDateTime | None
 
 
+class RouteWarningOut(BaseModel):
+    code: str
+    corridor: str
+    message: str
+    bn_message: str
+
+
 class TripOut(BaseModel):
     id: str
     status: str
@@ -370,6 +377,9 @@ class TripOut(BaseModel):
     rider_late: bool = False
     # Minutes to the next stop (pickup, then drop-off) from the rider's latest position.
     live_eta_min: float | None = None
+    # Vehicle-aware external navigation mode and Dhaka bike-restricted corridor warnings.
+    navigation_mode: Literal["two_wheeler", "driving"] = "driving"
+    route_warnings: list[RouteWarningOut] = Field(default_factory=list)
 
 
 def vehicle_out(v: Vehicle | None, *, rider_verified: bool = True) -> VehicleOut | None:
@@ -435,6 +445,17 @@ def trip_out(db: Session, trip: Trip, include_route: bool = True, for_rider: boo
     """`for_rider` hides passenger-only safety state (an SOS is never shown to the rider)."""
     alert_types = set(db.scalars(select(SafetyAlert.alert_type).where(SafetyAlert.trip_id == trip.id, SafetyAlert.status != "closed")))
     p_rating, p_rating_count = passenger_rating(db, trip.user_id) if for_rider else (None, 0)
+    raw_warnings: list[RouteWarningOut] = []
+    if for_rider:
+        seen_codes: set[str] = set()
+        legs = [trip.route]
+        if trip.status == "accepted" and not trip.arrived_at and trip.approach:
+            legs.insert(0, trip.approach)
+        for leg in legs:
+            for item in routing.restricted_corridors_for_route(leg, trip.vehicle_type_requested):
+                if item["code"] not in seen_codes:
+                    seen_codes.add(item["code"])
+                    raw_warnings.append(RouteWarningOut(**item))
     return TripOut(
         id=trip.id,
         status=trip.status,
@@ -499,6 +520,8 @@ def trip_out(db: Session, trip: Trip, include_route: bool = True, for_rider: boo
         late_cancel_fee=None if for_rider or trip.status != "accepted" else cancel_fees.fee_for(db, trip.vehicle_type_requested),
         live_eta_min=live_eta_min(trip, db),
         rider_late=not for_rider and cancel_fees.rider_is_late(trip),
+        navigation_mode=routing.navigation_mode_for(trip.vehicle_type_requested),
+        route_warnings=raw_warnings,
     )
 
 

@@ -880,4 +880,35 @@ def test_itemized_dhaka_toll_flow(client, user_h, rider_h):
     assert pax_trip["payment"]["commission"] is None
 
 
+def test_motorbike_navigation_mode_and_corridor_warnings(client, user_h, rider_h):
+    with SessionLocal() as db:
+        db.execute(update(Rider).where(Rider.is_simulated.is_(True)).values(is_online=False))
+        db.commit()
+
+    # Route crossing Banani -> Farmgate along Dhaka Elevated Expressway corridor
+    banani = {"lat": 23.7940, "lng": 90.4050}
+    farmgate = {"lat": 23.7575, "lng": 90.3910}
+    assert client.post("/api/rider/online", headers=rider_h, json={"is_online": True, **banani}).status_code == 200
+
+    bike_trip = client.post("/api/trips", headers=user_h, json={"pickup": banani, "drop": farmgate, "vehicle_type": "bike"}).json()
+    offer = client.get("/api/rider/offer", headers=rider_h).json()
+    assert offer["trip"]["navigation_mode"] == "two_wheeler"
+    corridors = {w["corridor"] for w in offer["trip"]["route_warnings"]}
+    assert "Dhaka Elevated Expressway" in corridors
+
+    accepted = client.post(f"/api/rider/offers/{bike_trip['id']}/accept", headers=rider_h).json()
+    assert accepted["navigation_mode"] == "two_wheeler"
+    assert any(w["code"] == "elevated_expressway" for w in accepted["route_warnings"])
+    assert client.post(f"/api/trips/{bike_trip['id']}/cancel", headers=user_h, json={}).status_code == 200
+
+    # Driving mode & zero bike warnings for car trips on the same corridor
+    from app.services.routing import navigation_mode_for, restricted_corridors_for_route
+
+    assert navigation_mode_for("car") == "driving"
+    assert navigation_mode_for("cng") == "driving"
+    assert restricted_corridors_for_route([[23.7940, 90.4050], [23.7575, 90.3910]], "car") == []
+    # Short local Dhanmondi leg does not false-trigger expressway warning for bikes
+    assert restricted_corridors_for_route([[23.7461, 90.3742], [23.7390, 90.3700]], "bike") == []
+
+
 

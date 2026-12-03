@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
-import { Banknote, Check, Clock, CornerDownRight, ExternalLink, Loader2, MapPin, Navigation, Navigation2, Phone, ShieldAlert, Star, X } from "lucide-react";
+import { AlertTriangle, Banknote, Check, Clock, CornerDownRight, ExternalLink, Loader2, MapPin, Navigation, Navigation2, Phone, ShieldAlert, Star, X } from "lucide-react";
 import { TripStatusBadge, VehicleTag } from "@/components/ride-bits";
 import { RiderCancelDialog } from "@/components/rider/cancel-dialog";
 import { TripChat } from "@/components/trip-chat";
@@ -235,6 +235,20 @@ export function OfferCard({
         </div>
       </div>
 
+      {t.route_warnings && t.route_warnings.length > 0 && (
+        <div className="flex flex-wrap gap-1.5" data-testid="offer-corridor-warnings">
+          {t.route_warnings.map((w) => (
+            <span
+              key={w.code}
+              className="inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-medium text-amber-200"
+            >
+              <AlertTriangle className="size-3 shrink-0" />
+              {tx(`Bike restricted: ${w.corridor}`, `বাইক নিষিদ্ধ: ${w.corridor}`)}
+            </span>
+          ))}
+        </div>
+      )}
+
       {/* Clearly separated Reject & Accept buttons with spring press */}
       <div className="grid grid-cols-2 gap-4 pt-0.5">
         <motion.div whileTap={{ scale: 0.97 }} whileHover={{ y: -1 }} transition={SPRING_UI}>
@@ -413,10 +427,11 @@ export function ActiveTripCard({
     }
   }
 
-  const gmapsNavUrl = `https://www.google.com/maps/dir/?api=1&destination=${target.lat},${target.lng}&travelmode=driving`;
+  const isBikeNav = (trip.navigation_mode ?? (trip.vehicle_type === "bike" ? "two_wheeler" : "driving")) === "two_wheeler";
+  const gmapsNavUrl = `https://www.google.com/maps/dir/?api=1&destination=${target.lat},${target.lng}&travelmode=${isBikeNav ? "two-wheeler" : "driving"}`;
   const osmNavUrl =
     position && Number.isFinite(position.lat) && Number.isFinite(position.lng)
-      ? `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${position.lat},${position.lng};${target.lat},${target.lng}`
+      ? `https://www.openstreetmap.org/directions?engine=${isBikeNav ? "fossgis_osrm_bike" : "fossgis_osrm_car"}&route=${position.lat},${position.lng};${target.lat},${target.lng}`
       : `https://www.openstreetmap.org/?mlat=${target.lat}&mlon=${target.lng}#map=16/${target.lat}/${target.lng}`;
 
   const etaDisplay =
@@ -604,26 +619,50 @@ export function ActiveTripCard({
             href={gmapsNavUrl}
             target="_blank"
             rel="noopener noreferrer"
+            data-nav-mode={isBikeNav ? "two-wheeler" : "driving"}
             whileHover={{ y: -1 }}
             whileTap={{ scale: 0.97 }}
             transition={SPRING_UI}
             className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-background border px-3 py-2 text-xs font-semibold shadow-xs hover:bg-muted"
           >
-            <Navigation2 className="size-3.5 text-primary" /> {tx("Navigate (Google Maps)", "গুগল ম্যাপে দিকনির্দেশ")}
+            <Navigation2 className="size-3.5 text-primary" />{" "}
+            {isBikeNav ? tx("Bike Route (Maps)", "বাইক রুট (গুগল ম্যাপ)") : tx("Drive Route (Maps)", "গাড়ির রুট (গুগল ম্যাপ)")}
           </motion.a>
           <motion.a
             href={osmNavUrl}
             target="_blank"
             rel="noopener noreferrer"
+            data-nav-mode={isBikeNav ? "two-wheeler" : "driving"}
             whileHover={{ y: -1 }}
             whileTap={{ scale: 0.97 }}
             transition={SPRING_UI}
             className="inline-flex items-center justify-center gap-1 rounded-lg bg-background border px-2.5 py-2 text-xs text-muted-foreground hover:bg-muted"
-            title={tx("OpenStreetMap directions", "ওপেনস্ট্রিটম্যাপ দিকনির্দেশ")}
+            title={
+              isBikeNav
+                ? tx("OpenStreetMap two-wheeler directions", "ওপেনস্ট্রিটম্যাপ বাইক দিকনির্দেশ")
+                : tx("OpenStreetMap driving directions", "ওপেনস্ট্রিটম্যাপ গাড়ির দিকনির্দেশ")
+            }
           >
-            OSM <ExternalLink className="size-3" />
+            {isBikeNav ? tx("OSM Bike", "OSM বাইক") : "OSM"} <ExternalLink className="size-3" />
           </motion.a>
         </div>
+
+        {trip.route_warnings && trip.route_warnings.length > 0 && (
+          <div className="space-y-1.5 pt-1" data-testid="bike-corridor-warning">
+            {trip.route_warnings.map((w) => (
+              <div
+                key={w.code}
+                className="flex items-start gap-2 rounded-lg border border-amber-400/40 bg-amber-500/12 px-2.5 py-2 text-xs text-amber-200"
+              >
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-300" />
+                <div className="min-w-0">
+                  <div className="font-semibold text-foreground">{w.corridor}</div>
+                  <div className="text-[11px] leading-snug">{isBn ? w.bn_message : w.message}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
 
         {stage === "at_pickup" && (
           <div className="mt-1 flex items-center gap-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 p-2 text-xs text-emerald-400">

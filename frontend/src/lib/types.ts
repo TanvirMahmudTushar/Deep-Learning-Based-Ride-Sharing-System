@@ -114,6 +114,13 @@ export interface TripPayment {
   collected_at: string | null;
 }
 
+export interface RouteWarning {
+  code: string;
+  corridor: string;
+  message: string;
+  bn_message: string;
+}
+
 export interface Trip {
   id: string;
   status: TripStatus;
@@ -171,6 +178,8 @@ export interface Trip {
   rider_late?: boolean;
   /** Minutes to the next stop from the rider's latest position. */
   live_eta_min?: number | null;
+  navigation_mode?: "two_wheeler" | "driving";
+  route_warnings?: RouteWarning[];
 }
 
 export interface RiderMe {
