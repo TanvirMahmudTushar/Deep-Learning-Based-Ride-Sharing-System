@@ -239,6 +239,105 @@ body.rider-lang-bn .wordmark {
   color: var(--foreground) !important;
   border-color: var(--border) !important;
 }
+
+/*
+ * Rider Daylight High-Contrast mode (#132): scoped strictly to body.rider-daylight so Admin,
+ * Support, and Passenger portals keep the dark theme unchanged while mounted phones stay legible
+ * in direct Dhaka sunlight.
+ */
+body.rider-daylight {
+  --background: #ffffff;
+  --foreground: #09090b;
+  --card: #f8fafc;
+  --card-foreground: #09090b;
+  --popover: #ffffff;
+  --popover-foreground: #09090b;
+  --primary: #0f172a;
+  --primary-foreground: #ffffff;
+  --secondary: #e2e8f0;
+  --secondary-foreground: #0f172a;
+  --muted: #e2e8f0;
+  --muted-foreground: #334155;
+  --accent: #e2e8f0;
+  --accent-foreground: #0f172a;
+  --destructive: #b91c1c;
+  --border: #94a3b8;
+  --input: #64748b;
+  --ring: #0f172a;
+  color-scheme: light;
+}
+body.rider-daylight .map-tiles-dark {
+  filter: contrast(1.06) saturate(1.08) !important;
+}
+body.rider-daylight .leaflet-container {
+  background: #f1f5f9;
+}
+body.rider-daylight .map-pin {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 1.5px rgb(15 23 42 / 0.55), 0 4px 12px rgb(15 23 42 / 0.3);
+}
+body.rider-daylight .map-rider {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 1.5px rgb(15 23 42 / 0.75);
+}
+body.rider-daylight .wordmark-part {
+  text-shadow:
+    0.012em 0.012em 0,
+    0.024em 0.024em 0,
+    0.036em 0.036em 0,
+    0.06em 0.08em 0.12em rgb(15 23 42 / 0.25);
+}
+/* High-contrast accent overrides for dark-tuned Tailwind badges/labels inside Rider portal */
+body.rider-daylight [class*="text-emerald-200"],
+body.rider-daylight [class*="text-emerald-300"],
+body.rider-daylight [class*="text-emerald-400"] {
+  color: #065f46 !important;
+}
+body.rider-daylight [class*="text-amber-200"],
+body.rider-daylight [class*="text-amber-300"],
+body.rider-daylight [class*="text-amber-400"] {
+  color: #78350f !important;
+}
+body.rider-daylight [class*="text-red-200"],
+body.rider-daylight [class*="text-red-300"],
+body.rider-daylight [class*="text-red-400"] {
+  color: #991b1b !important;
+}
+body.rider-daylight [class*="text-sky-200"],
+body.rider-daylight [class*="text-sky-300"] {
+  color: #075985 !important;
+}
+body.rider-daylight [class*="border-amber-400"],
+body.rider-daylight [class*="border-amber-500"] {
+  border-color: #d97706 !important;
+}
+body.rider-daylight [class*="border-emerald-400"],
+body.rider-daylight [class*="border-emerald-500"] {
+  border-color: #059669 !important;
+}
+body.rider-daylight [class*="border-red-400"],
+body.rider-daylight [class*="border-red-500"] {
+  border-color: #dc2626 !important;
+}
+body.rider-daylight [data-slot="switch"][data-state="unchecked"] {
+  background-color: #cbd5e1 !important;
+  border: 1.5px solid #475569 !important;
+}
+body.rider-daylight [data-slot="switch"][data-state="unchecked"] [data-slot="switch-thumb"] {
+  background-color: #0f172a !important;
+}
+body.rider-daylight [data-slot="switch"][data-state="checked"] {
+  background-color: #0f172a !important;
+  border: 1.5px solid #0f172a !important;
+}
+body.rider-daylight [data-slot="switch"][data-state="checked"] [data-slot="switch-thumb"] {
+  background-color: #ffffff !important;
+}
+body.rider-daylight [data-sonner-toast] {
+  background: #ffffff !important;
+  color: #09090b !important;
+  border-color: #64748b !important;
+}
 .map-pin {
   display: grid;
   place-items: center;

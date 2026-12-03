@@ -25,6 +25,7 @@ import {
   Phone,
   RefreshCw,
   ShieldCheck,
+  Sun,
 } from "lucide-react";
 import { ChangePasswordForm } from "@/components/change-password-form";
 import { RatingText, Stat, VehicleIcon, VehicleTag } from "@/components/ride-bits";
@@ -33,6 +34,7 @@ import { DocumentsScreen } from "@/components/rider/documents-screen";
 import { EarningsScreen } from "@/components/rider/earnings-screen";
 import { EditPersonalDetailsScreen } from "@/components/rider/edit-personal-details-screen";
 import { RiderLanguageToggle } from "@/components/rider/language-toggle";
+import { RiderThemeToggle } from "@/components/rider/theme-toggle";
 import { TripHistory } from "@/components/trip-history";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -470,6 +472,18 @@ export function RiderProfile({ onClose, initialSection }: { onClose: () => void;
                       </div>
                     </div>
                     <RiderLanguageToggle />
+                  </div>
+                  <div className="flex items-center justify-between gap-3 px-4 py-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <Sun className="size-4 shrink-0 text-muted-foreground" />
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium">{tx("Sunlight High-Contrast", "রোদে স্পষ্ট ডে-লাইট মোড")}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {tx("Bright outdoor screen & street map", "বাইরের রোদে স্পষ্ট স্ক্রিন ও ম্যাপ")}
+                        </div>
+                      </div>
+                    </div>
+                    <RiderThemeToggle variant="pill" />
                   </div>
                   <div className="flex items-center justify-between gap-3 px-4 py-3">
                     <div className="flex min-w-0 items-center gap-3">

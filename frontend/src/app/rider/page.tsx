@@ -26,6 +26,7 @@ import { formatTaka, VEHICLE_COLOR } from "@/lib/format";
 import { haversineKm, toTuple } from "@/lib/geo";
 import { useLiveInterval } from "@/lib/realtime";
 import { riderCount, riderVehicleLabel, useRiderLang } from "@/lib/rider-i18n";
+import { useRiderTheme } from "@/lib/rider-theme";
 import { useServerHealth } from "@/lib/server";
 import { useGeolocation, type GeoFix } from "@/lib/use-geolocation";
 import type { Offer, RiderDemandHints, RiderDemandZone, RiderMe, Trip } from "@/lib/types";
@@ -93,6 +94,7 @@ function openProfile(section?: string) {
 function RiderPortal() {
   const router = useRouter();
   const { lang, isBn, tx } = useRiderLang();
+  const { isDaylight } = useRiderTheme();
   const [toggling, setToggling] = useState(false);
   const [refreshingStatus, setRefreshingStatus] = useState(false);
   const [manual, setManual] = useState(false);
@@ -327,12 +329,12 @@ function RiderPortal() {
         lines.push({ id: "approach", points: active.approach, color: VEHICLE_COLOR[active.vehicle_type] ?? "#38bdf8", weight: 5 });
       }
       // Drop-off route is drawn dashed as the upcoming leg
-      lines.push({ id: "route", points: shownTrip.route, color: "#9ca3af", dashed: true, weight: 3 });
+      lines.push({ id: "route", points: shownTrip.route, color: isDaylight ? "#475569" : "#9ca3af", dashed: true, weight: 3 });
     } else if (active?.status === "ongoing") {
       // Drop-off route is the primary active navigation leg
-      lines.push({ id: "route", points: shownTrip.route, color: VEHICLE_COLOR[active.vehicle_type] ?? "#22c55e", weight: 5 });
+      lines.push({ id: "route", points: shownTrip.route, color: isDaylight ? "#15803d" : VEHICLE_COLOR[active.vehicle_type] ?? "#22c55e", weight: 5 });
     } else {
-      lines.push({ id: "route", points: shownTrip.route, color: ROUTE_COLOR, weight: 4 });
+      lines.push({ id: "route", points: shownTrip.route, color: isDaylight ? "#1d4ed8" : ROUTE_COLOR, weight: 4 });
     }
   } else if (hints?.zones.length) {
     const maxReq = Math.max(...hints.zones.map((z) => z.expected_requests), 0.1);

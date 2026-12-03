@@ -8,6 +8,7 @@ import { LottieSvg } from "lottie-react";
 import { Bell, BellOff, BellRing, KeyRound, LogOut } from "lucide-react";
 import { RiderLanguageToggle } from "@/components/rider/language-toggle";
 import { OPEN_PROFILE_EVENT, RiderProfile } from "@/components/rider/rider-profile";
+import { RiderThemeToggle } from "@/components/rider/theme-toggle";
 import { ChangePasswordForm } from "@/components/change-password-form";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -27,6 +28,7 @@ import logoAnimation from "@/assets/cholo-logo.json";
 import { fetcher } from "@/lib/api";
 import { useNotificationPermission } from "@/lib/notifications";
 import { useRiderFontScope, useRiderLang } from "@/lib/rider-i18n";
+import { useRiderThemeScope } from "@/lib/rider-theme";
 import { useAuthFileUrl } from "@/lib/server";
 import type { RiderMe } from "@/lib/types";
 import { useRealtime } from "@/lib/realtime";
@@ -67,11 +69,11 @@ export function Wordmark({ className }: { className?: string }) {
   );
 }
 
-export function Brand() {
+export function Brand({ compactOnMobile = false }: { compactOnMobile?: boolean }) {
   return (
-    <Link href="/" className="flex items-center gap-2">
-      <Logo className="h-9 w-16" />
-      <Wordmark className="text-2xl" />
+    <Link href="/" className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+      <Logo className={compactOnMobile ? "h-7 w-11 sm:h-9 sm:w-16" : "h-9 w-16"} />
+      <Wordmark className={compactOnMobile ? "text-xl sm:text-2xl" : "text-2xl"} />
     </Link>
   );
 }
@@ -136,6 +138,7 @@ function RiderProfileButton({ profile }: { profile: Profile }) {
   const [section, setSection] = useState<string | undefined>();
   const { tx } = useRiderLang();
   useRiderFontScope(true);
+  useRiderThemeScope(true);
   const { data: riderMe } = useSWR<RiderMe>("/api/rider/me", fetcher);
   const avatarUrl = useAuthFileUrl(riderMe?.avatar_url ?? profile.avatar_url);
   useEffect(() => {
@@ -148,10 +151,11 @@ function RiderProfileButton({ profile }: { profile: Profile }) {
   }, []);
   return (
     <>
+      <RiderThemeToggle />
       <RiderLanguageToggle />
       <Button
         variant="ghost"
-        className="h-9 gap-2 px-2"
+        className="h-9 gap-2 px-1 sm:px-2"
         aria-label={tx("Open profile", "প্রোফাইল খুলুন")}
         onClick={() => {
           setSection(undefined);
@@ -288,11 +292,11 @@ export function PortalShell({
   const isRiderPortal = role === "rider" && profile.role === "rider";
   return (
     <div className="flex h-dvh flex-col">
-      <header className="flex h-14 shrink-0 items-center gap-2 border-b bg-background/80 px-3 sm:gap-3 sm:px-4 backdrop-blur print:hidden">
-        <Brand />
+      <header className="flex h-14 shrink-0 items-center gap-1.5 border-b bg-background/80 px-2.5 sm:gap-3 sm:px-4 backdrop-blur print:hidden">
+        <Brand compactOnMobile={isRiderPortal} />
         <RiderPortalBadge role={role} active={isRiderPortal} />
         {nav && <PortalNav items={nav} />}
-        <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
+        <div className="ml-auto flex items-center gap-1 sm:gap-2">
           {actions}
           {(role !== "support" || profile.approval_status === "approved") && (
             <>
