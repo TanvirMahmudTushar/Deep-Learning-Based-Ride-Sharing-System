@@ -80,7 +80,7 @@ function PlaceField({
           if (z) onPick({ lat: z.lat, lng: z.lng, label: z.name });
         }}
       >
-        <SelectTrigger size="sm" className="w-28 shrink-0" aria-label={`${which} area`}>
+        <SelectTrigger size="sm" className="w-32 shrink-0" aria-label={`${which} area`}>
           <SelectValue placeholder="Area" />
         </SelectTrigger>
         <SelectContent>

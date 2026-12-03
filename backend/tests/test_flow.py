@@ -19,8 +19,25 @@ def _run_simulator(ticks: int) -> None:
 
 
 def test_health_and_zones(client):
+    from app.services.zones import ZONES
+
     assert client.get("/api/health").json()["status"] == "ok"
-    assert len(client.get("/api/zones").json()) == 12
+    zones = client.get("/api/zones").json()
+    assert len(zones) == len(ZONES) and len(zones) >= 20
+    zone_names = {z["name"] for z in zones}
+    for required in (
+        "Uttara North",
+        "Pallabi",
+        "Bosila",
+        "Jatrabari",
+        "Demra",
+        "Keraniganj",
+        "Purbachal 300ft",
+        "Gazipur",
+        "Savar",
+        "Narayanganj",
+    ):
+        assert required in zone_names
     assert {m["component"] for m in client.get("/api/models").json()} == {"demand", "eta", "cancellation", "anomaly"}
 
 
@@ -174,12 +191,14 @@ def test_long_stop_alert(client, user_h, rider_h, admin_h):
 
 
 def test_admin_dashboard_endpoints(client, admin_h, user_h):
+    from app.services.zones import ZONES
+
     stats = client.get("/api/admin/stats", headers=admin_h).json()
     assert stats["pending_riders"] == 1
     assert stats["eta_mae_min_7d"] is not None
 
     forecasts = client.get("/api/admin/forecasts", headers=admin_h).json()
-    assert len(forecasts["zones"]) == 12 and len(forecasts["hourly"]) == 24
+    assert len(forecasts["zones"]) == len(ZONES) and len(forecasts["hourly"]) == 24
     assert sum(z["total"] for z in forecasts["zones"]) > 0
     assert forecasts["horizon_minutes"] == 60
     assert forecasts["model_comparison"]["baseline"]["status"] == "active"
@@ -225,9 +244,11 @@ def test_demand_forecast_horizons_and_vehicle_breakdowns(client, admin_h):
         for minutes in (15, 30, 60)
     }
 
+    from app.services.zones import ZONES
+
     for minutes, result in results.items():
         assert result["horizon_minutes"] == minutes
-        assert len(result["zones"]) == 12
+        assert len(result["zones"]) == len(ZONES)
         for zone in result["zones"]:
             assert set(zone["free_riders_by_type"]) == {"bike", "cng", "car"}
             assert abs(zone["total"] - sum(zone[vehicle] for vehicle in ("bike", "cng", "car"))) < 0.02 + 1e-9
@@ -255,12 +276,14 @@ def test_registered_deep_learning_demand_model_is_used(client, admin_h, monkeypa
     assert response.status_code == 200, response.text
     forecasts = response.json()
 
+    from app.services.zones import ZONES
+
     assert forecasts["model"] == "test-demand-dl"
     assert forecasts["zones"][0]["bike"] == 2.0
     comparison = forecasts["model_comparison"]
     assert comparison["baseline"]["status"] == "comparison"
     assert comparison["deep_learning"]["status"] == "active"
-    assert comparison["deep_learning"]["predictions_by_vehicle"]["bike"] == 24.0
+    assert comparison["deep_learning"]["predictions_by_vehicle"]["bike"] == float(len(ZONES) * 2)
 
 
 def test_register_rider_needs_verification(client):

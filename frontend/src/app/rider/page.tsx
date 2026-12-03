@@ -339,7 +339,7 @@ function RiderPortal() {
       circles.push({
         id: `demand-${z.zone_id}`,
         center: [z.lat, z.lng],
-        radius: isSelected ? 28 : 8 + 18 * Math.sqrt(z.expected_requests / maxReq),
+        radius: isSelected ? 22 : Math.round(6 + 12 * Math.sqrt(z.expected_requests / maxReq)),
         color: isSelected ? "#f97316" : demandCircleColor(z.demand_level),
         label: isBn
           ? `${z.zone}: ~${z.expected_requests.toFixed(1)} অনুরোধ/ঘণ্টা · ${z.free_riders} ফ্রি`

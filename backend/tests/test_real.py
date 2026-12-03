@@ -247,6 +247,9 @@ def test_fare_report_disputes_pending_payment(client, user_h, rider_h):
 def test_geocoding_falls_back_to_zones_when_disabled(client, user_h):
     assert client.get("/api/geo/search", headers=user_h, params={"q": "Gulshan 2"}).json() == []
     assert client.get("/api/geo/reverse", headers=user_h, params=GULSHAN).json()["label"] == "Near Gulshan"
+    assert client.get("/api/geo/reverse", headers=user_h, params={"lat": 23.8545, "lng": 90.2640}).json()["label"] == "Near Savar"
+    assert client.get("/api/geo/reverse", headers=user_h, params={"lat": 23.8442, "lng": 90.4930}).json()["label"] == "Near Purbachal 300ft"
+    assert client.get("/api/geo/reverse", headers=user_h, params={"lat": 23.7445, "lng": 90.3360}).json()["label"] == "Near Bosila"
     assert client.get("/api/geo/search", params={"q": "Gulshan"}).status_code == 401
 
 
@@ -257,6 +260,7 @@ def test_real_mode_bootstrap(tmp_path, monkeypatch):
     from app import seed
     from app.config import settings
     from app.models import PricingRule, Zone
+    from app.services.zones import ZONES
 
     engine = create_engine(f"sqlite:///{(tmp_path / 'real.db').as_posix()}")
     monkeypatch.setattr(dbmod, "engine", engine)
@@ -264,12 +268,15 @@ def test_real_mode_bootstrap(tmp_path, monkeypatch):
     with Session(engine) as db:
         monkeypatch.setattr(settings, "admin_email", None)
         assert seed.ensure_admin(db) is None  # nothing to create from
+        # Simulate pre-existing DB with only the original 12 zones
+        db.add_all(Zone(id=i, name=n, center_lat=lat, center_lng=lng) for i, n, lat, lng in ZONES[:12])
+        db.commit()
         seed.seed_reference(db)
         monkeypatch.setattr(settings, "admin_email", "Boss@Example.com")
         monkeypatch.setattr(settings, "admin_password", "a-strong-password")
         assert seed.ensure_admin(db) == "boss@example.com"
         assert seed.ensure_admin(db) is None  # only the first time
-        assert len(db.scalars(select(Zone)).all()) == 12
+        assert len(db.scalars(select(Zone)).all()) == len(ZONES)
         assert {r.vehicle_type: r.commission_pct for r in db.scalars(select(PricingRule))} == {"bike": 15, "cng": 12, "car": 18}
         assert db.scalar(select(Profile).where(Profile.email == "user@ride.local")) is None  # no demo accounts
         assert db.scalar(select(Trip.id)) is None
@@ -301,9 +308,11 @@ def test_rider_earnings_daily_and_demand_hints(client, rider_h):
     assert earnings["daily"][0]["label"] == "Today"
     assert sum(d["trips"] for d in earnings["daily"]) >= earnings["today"]["trips"]
 
+    from app.services.zones import ZONES
+
     hints = client.get("/api/rider/demand-hints", headers=rider_h, params=GULSHAN).json()
     assert hints["vehicle_type"] == "bike"
-    assert len(hints["zones"]) == 12
+    assert len(hints["zones"]) == len(ZONES)
     assert hints["zones"][0]["expected_requests"] >= hints["zones"][-1]["expected_requests"]
     assert all(z["distance_km"] is not None for z in hints["zones"])
     assert all(z["demand_level"] in ("low", "normal", "high", "very high") for z in hints["zones"])

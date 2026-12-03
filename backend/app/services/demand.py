@@ -72,12 +72,15 @@ def ensure_fresh(db: Session) -> None:
     now = utcnow()
     current_slot = slot_start(now)
     model = active_demand_model()
+    forecasted_zones = db.scalar(select(func.count(func.distinct(DemandForecast.zone_id)))) or 0
+    expected_zones = len(all_zones(db))
     if (
         _last_refresh is None
         or _forecast_start is None
         or _forecast_start < current_slot
         or now - _last_refresh > REFRESH_EVERY
         or model.name != _last_model_version
+        or forecasted_zones != expected_zones
     ):
         refresh_forecasts(db)
 
