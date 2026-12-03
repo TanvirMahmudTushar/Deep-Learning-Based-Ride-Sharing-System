@@ -319,7 +319,7 @@ Your local setup doesn't use any of these. It keeps running on `localhost` with 
 
 ### Deploying a change
 
-1. Merge your PR into `main`.
+1. Merge your PR into `master`.
 2. **Backend:** Render doesn't deploy automatically yet, so Tanvir has to run **Manual Deploy** on `cholo-backend`.
 3. **Frontend:** check that the new version appears on the live site. If it doesn't, ask Tanvir to redeploy it on Vercel.
 4. Open `/api/health` on the backend and test your change on the live site.
@@ -351,18 +351,18 @@ That example is for PowerShell, and assumes a local Postgres with a database cal
 
 ## Git workflow
 
-Work on your own branch, and keep up with `main` so conflicts stay small:
+Work on your own branch, and keep up with `master` so conflicts stay small:
 
 ```
 git switch your-branch
-git pull origin main
+git pull origin master
 ```
 
 Run that before you start work, before you open a PR, and right after any PR is merged. Then:
 
 1. Commit to your branch and push it.
-2. Open a PR into `main`.
-3. Merge with **Create a merge commit**, not **Squash**. Squashing leaves your branch with a different history from `main`, which causes conflicts later.
-4. Run `git pull origin main` on your branch again.
+2. Open a PR into `master`.
+3. Merge with **Create a merge commit**, not **Squash**. Squashing leaves your branch with a different history from `master`, which causes conflicts later.
+4. Run `git pull origin master` on your branch again.
 
 Keep PRs small, and say in the group chat before you edit a shared file.

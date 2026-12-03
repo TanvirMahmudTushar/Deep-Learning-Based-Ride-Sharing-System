@@ -13,17 +13,28 @@ import { api, fetcher } from "@/lib/api";
 import { updateSessionProfile } from "@/lib/session";
 import type { PassengerSummary, Profile } from "@/lib/types";
 
+/** "2025-03-14T…" -> "March 2025". */
+function formatMemberSince(iso: string) {
+  return new Date(iso).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+}
+
+/** Name and phone editor; email is fixed after sign-up. */
 function ProfileForm({ profile }: { profile: Profile }) {
   const [name, setName] = useState(profile.full_name);
   const [phone, setPhone] = useState(profile.phone);
   const [saving, setSaving] = useState(false);
   const dirty = name.trim() !== profile.full_name || phone.trim() !== profile.phone;
 
+  function reset() {
+    setName(profile.full_name);
+    setPhone(profile.phone);
+  }
+
   async function save(e: FormEvent) {
     e.preventDefault();
     setSaving(true);
     try {
-      const updated = await api<Profile>("/api/auth/me", { method: "PATCH", json: { full_name: name, phone } });
+      const updated = await api<Profile>("/api/auth/me", { method: "PATCH", json: { full_name: name.trim(), phone: phone.trim() } });
       updateSessionProfile(updated);
       toast.success("Profile updated");
     } catch (err) {
@@ -37,27 +48,34 @@ function ProfileForm({ profile }: { profile: Profile }) {
     <form onSubmit={save} className="space-y-4">
       <div className="space-y-2">
         <Label htmlFor="acct-name">Full name</Label>
-        <Input id="acct-name" value={name} onChange={(e) => setName(e.target.value)} required minLength={2} maxLength={120} autoComplete="name" />
+        <Input id="acct-name" value={name} onChange={(e) => setName(e.target.value)} required minLength={2} maxLength={120} autoComplete="name" autoCapitalize="words" />
       </div>
       <div className="space-y-2">
         <Label htmlFor="acct-phone">Phone</Label>
-        <Input id="acct-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} required minLength={6} maxLength={32} autoComplete="tel" />
+        <Input id="acct-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} required minLength={6} maxLength={32} autoComplete="tel" placeholder="01XXXXXXXXX" />
         <p className="text-xs text-muted-foreground">Shared with your rider during a trip.</p>
       </div>
       <div className="space-y-2">
         <Label htmlFor="acct-email">Email</Label>
-        <Input id="acct-email" value={profile.email} disabled />
+        <Input id="acct-email" type="email" value={profile.email} autoComplete="email" disabled />
+        <p className="text-xs text-muted-foreground">Your email can&apos;t be changed.</p>
       </div>
-      <Button type="submit" disabled={!dirty || saving}>
-        {saving && <Loader2 className="animate-spin" />} Save changes
-      </Button>
+      <div className="flex gap-2">
+        <Button type="submit" disabled={!dirty || saving}>
+          {saving && <Loader2 className="animate-spin" />} Save changes
+        </Button>
+        <Button type="button" variant="ghost" disabled={!dirty || saving} onClick={reset}>
+          Reset
+        </Button>
+      </div>
     </form>
   );
 }
 
+/** Profile details and password change. */
 export function AccountTab({ profile }: { profile: Profile }) {
   const { data: s } = useSWR<PassengerSummary>("/api/passenger/summary", fetcher);
-  const since = s?.member_since ? new Date(s.member_since).toLocaleDateString("en-GB", { month: "long", year: "numeric" }) : null;
+  const since = s?.member_since ? formatMemberSince(s.member_since) : null;
 
   return (
     <div className="grid gap-4 lg:grid-cols-2">
