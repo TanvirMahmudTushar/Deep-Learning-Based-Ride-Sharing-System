@@ -71,7 +71,7 @@ export function RiderThemeToggle({
           data-testid="rider-daylight-toggle"
           onClick={toggleTheme}
           className={cn(
-            "size-8 shrink-0 rounded-full",
+            "size-7 shrink-0 rounded-full sm:size-8",
             isDaylight
               ? "border-amber-500/70 bg-amber-400/20 text-amber-800 hover:bg-amber-400/30"
               : "text-amber-300 hover:bg-muted",

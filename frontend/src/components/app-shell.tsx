@@ -71,9 +71,9 @@ export function Wordmark({ className }: { className?: string }) {
 
 export function Brand({ compactOnMobile = false }: { compactOnMobile?: boolean }) {
   return (
-    <Link href="/" className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-      <Logo className={compactOnMobile ? "h-7 w-11 sm:h-9 sm:w-16" : "h-9 w-16"} />
-      <Wordmark className={compactOnMobile ? "text-xl sm:text-2xl" : "text-2xl"} />
+    <Link href="/" className="flex shrink-0 items-center gap-1 sm:gap-2">
+      <Logo className={compactOnMobile ? "h-6 w-10 sm:h-9 sm:w-16" : "h-9 w-16"} />
+      <Wordmark className={compactOnMobile ? "text-lg sm:text-2xl" : "text-2xl"} />
     </Link>
   );
 }
@@ -155,14 +155,14 @@ function RiderProfileButton({ profile }: { profile: Profile }) {
       <RiderLanguageToggle />
       <Button
         variant="ghost"
-        className="h-9 gap-2 px-1 sm:px-2"
+        className="h-8 gap-2 px-0.5 sm:h-9 sm:px-2"
         aria-label={tx("Open profile", "প্রোফাইল খুলুন")}
         onClick={() => {
           setSection(undefined);
           setOpen(true);
         }}
       >
-        <Avatar className="size-8">
+        <Avatar className="size-7 sm:size-8">
           {avatarUrl && <AvatarImage src={avatarUrl} alt={profile.full_name} />}
           <AvatarFallback className="text-xs">{initials(profile.full_name)}</AvatarFallback>
         </Avatar>
@@ -252,8 +252,8 @@ function NotificationButton({ isRider }: { isRider?: boolean }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label={label} onClick={permission === "default" ? request : undefined}>
-          <Icon className={cn(permission === "default" && "text-amber-300")} />
+        <Button variant="ghost" size="icon" className="size-7 sm:size-9" aria-label={label} onClick={permission === "default" ? request : undefined}>
+          <Icon className={cn("size-4", permission === "default" && "text-amber-300")} />
         </Button>
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
